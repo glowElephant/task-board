@@ -542,3 +542,26 @@ with _cl.redirect_stdout(buf):
     board.main(["list", "--all"])
 assert "말하기" in buf.getvalue()
 print("list ok")
+
+# A2UI 식 질문 부품(12-07 #478) — 여러 개 고르기·입력 칸·고른 것 싣기·say --ask 모양 알림
+_b = next(b for b in board.parse("## 정할 것\n### [ ] Q1. 무엇을 넣을까? (여러 개)\nA 단추(추천) · B 입력 칸 · C 검사\n✎ 기한: 12-10\n✎ 이름:\n") if b["type"] == "item")
+assert _b["multi"] and [c["key"] for c in _b["choices"]] == ["A", "B", "C"], _b
+assert _b["fields"] == [{"label": "기한", "value": "12-10"}, {"label": "이름", "value": ""}], _b["fields"]
+assert board.shape(_b) == "여러 개 고르기 A·B·C 추천 A, 입력 칸 2개", board.shape(_b)
+assert "A: 단추" in board.picked(_b, "A, C 둘 다") and "C: 검사" in board.picked(_b, "A, C 둘 다") and "B:" not in board.picked(_b, "A, C 둘 다")
+assert "A: 단추" in board.picked(_b, "ㅇㅋ") and board.picked(_b, "글로만 답") == ""
+_b1 = next(b for b in board.parse("## 정할 것\n### [ ] Q1. 여러 개 파일을 지울까?\nA 지움 · B 둠\n") if b["type"] == "item")
+assert not _b1["multi"] and board.shape(_b1) == "단추 A·B — 추천 표시 없음"          # '여러 개' 낱말만으론 안 켜짐 — '(여러 개)' 일 때만
+assert "(고른 것 B: 둠)" in board.picked(_b1, "B")
+import contextlib as _cl2, io as _io2, os as _os2, tempfile as _tf2, pathlib as _pl2
+_t = _pl2.Path(_tf2.mkdtemp()) / "모양"; _t.mkdir()
+(_t / "task.md").write_text(DOC, encoding="utf-8")
+_real_board = board.BOARD; board.BOARD = _t.parent
+_err, _out = _io2.StringIO(), _io2.StringIO()
+with _cl2.redirect_stderr(_err), _cl2.redirect_stdout(_out):
+    board.main(["say", "모양", "--ask", "### [ ] Q9. 열린 질문\n그냥 물음"])
+    board.main(["say", "모양", "--ask", "### [ ] Q10. 고를 것\nA 이것(추천) · B 저것"])
+assert "글로만 답" in _out.getvalue() and "단추 A·B 추천 A" in _out.getvalue(), _out.getvalue()
+assert _err.getvalue().count("알림: Q9") == 1 and "Q10" not in _err.getvalue(), _err.getvalue()
+board.BOARD = _real_board
+print("parts ok")

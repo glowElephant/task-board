@@ -87,8 +87,12 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .prchip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; }
 .prchip.bad, .trow .prbad { color: #d92d20; border-color: #d92d20; } .trow .prbad { font-size: 12px; padding-left: 16px; }
 .item.flash { box-shadow: 0 0 0 3px var(--me); }
-/* 객관식 단추 — 질문 설명의 A·B·C(서버 choices()). 누르면 답 칸에 글자가 들어가고 [보내기]로 보낸다 */
-.choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+/* 질문 부품(A2UI 식, 12-07 #478) — 객관식 단추는 누르면 바로 보낸다(답 칸에 먼저 쓴 말이 같이 간다).
+   (여러 개) 질문은 눌러 켜고 끄다가 [보내기], ✎ 입력 칸은 기본값이 들어 있어 맞으면 [보내기]만 */
+.choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; align-items: center; }
+.choices .chint { font-size: 11.5px; color: var(--muted); }
+.fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 8px; align-items: center; margin: 2px 0 8px; font-size: 13px; }
+.fields input { min-width: 0; }
 .choice { border-radius: 999px; padding: 4px 12px; font-size: 13px; }
 .choice b { color: var(--me); margin-right: 3px; }
 .choice.rec { border-color: color-mix(in srgb, var(--me) 55%, var(--line)); }
@@ -511,17 +515,34 @@ function thread(entries, tid) {
     h('div', { className: 'say ' + e.who + (e.new ? ' new' : '') }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null),
       h('div', { className: 'txt' }, md(e.new ? markNew(e.text, [0]) : e.text, tid)))));
 }
-// 고르면 답 칸 맨 앞 글자(A·B…)만 바꾸고 뒤에 쓴 말은 둔다 — "B 고칠 곳 적어 주세요" 같은 건 이어서 쓰고 [보내기]
-function choiceRow(cs, ta) {
-  const lead = /^[A-H](?![A-Za-z0-9])\s*/;
-  const row = h('div', { className: 'choices' }, cs.map(c => h('button', { type: 'button', className: 'choice' + (c.rec ? ' rec' : '') + (ta.value.match(lead)?.[0].trim() === c.key ? ' on' : ''),
+// 객관식 단추 — 하나 고르기는 누르면 바로 보낸다(A2UI Button: 누름 = 세션에 action). 답 칸에 먼저 쓴 말은 'A <말>' 로 같이 간다.
+// (여러 개) 질문은 답 칸 맨 앞을 'A, C' 로 켜고 끄기만 하고 [보내기]로 보낸다.
+function choiceRow(cs, ta, multi, sendBtn) {
+  const lead = /^[A-H](?:\s*,\s*[A-H])*(?![A-Za-z0-9])\s*/;
+  const now = () => (ta.value.match(lead)?.[0] || '').match(/[A-H]/g) || [];
+  const set = keys => {
+    const rest = ta.value.replace(lead, '');
+    ta.value = keys.join(', ') + (keys.length && rest ? ' ' : '') + rest;
+    ta.dispatchEvent(new Event('input'));
+    row.querySelectorAll('.choice').forEach(x => x.classList.toggle('on', keys.includes(x.value)));
+  };
+  const row = h('div', { className: 'choices' }, cs.map(c => h('button', { type: 'button', className: 'choice' + (c.rec ? ' rec' : '') + (now().includes(c.key) ? ' on' : ''),
     title: c.key + ' ' + c.text, value: c.key,
     onclick: () => {
-      const rest = ta.value.replace(lead, '');
-      ta.value = c.key + (rest ? ' ' + rest : '');
-      ta.dispatchEvent(new Event('input')); ta.focus();
-      row.querySelectorAll('.choice').forEach(x => x.classList.toggle('on', x.value === c.key));
-    } }, h('b', { textContent: c.key }), c.label + (c.rec ? ' · 추천' : ''))));
+      if (multi) { const k = now(); set(k.includes(c.key) ? k.filter(x => x !== c.key) : [...k, c.key].sort()); ta.focus(); return; }
+      set([c.key]);
+      row.querySelectorAll('button').forEach(x => { x.disabled = true; });   // 두 번 눌러 두 번 가지 않게
+      sendBtn.click();
+      setTimeout(() => row.isConnected && row.querySelectorAll('button').forEach(x => { x.disabled = false; }), 4000);   // 실패해 화면이 그대로면 다시 누를 수 있게
+    } }, h('b', { textContent: c.key }), c.label + (c.rec ? ' · 추천' : ''))),
+    h('span', { className: 'chint', textContent: multi ? '여러 개 — 고르고 [보내기]' : '누르면 바로 보냄 · 덧붙일 말은 먼저 쓰고 누르기' }));
+  return row;
+}
+// ✎ 입력 칸 — 값은 화면에만 두었다가 저장·보내기 때 '이름: 값 · …' 한 줄로 답 끝에 붙는다(A2UI 입력 부품 → 다음 action 의 context)
+function fieldRow(fs) {
+  const ins = fs.map(f => h('input', { type: 'text', value: f.value, ariaLabel: f.label }));
+  const row = h('div', { className: 'fields' }, fs.flatMap((f, i) => [h('span', { textContent: f.label }), ins[i]]));
+  row.wrap = text => { const v = fs.map((f, i) => `${f.label}: ${ins[i].value.trim()}`).join(' · '); return text.trim() ? text.trimEnd() + '\n' + v : v; };   // 고른 글자(A·B)가 맨 앞이어야 배달 글에 고른 것이 실린다
   return row;
 }
 function itemCard(b, tid) {
@@ -529,14 +550,16 @@ function itemCard(b, tid) {
   const card = h('section', { className: 'item ' + b.turn + (b.new ? ' new' : ''), id: 'q-' + b.id },
     h('div', { className: 'head' }, h('span', { className: 'qid', textContent: b.id }), h('span', { className: 'qt' }, b.new ? h('span', { className: 'newtag', textContent: '새' }) : null, b.title),
       h('span', { className: 'pill ' + b.turn, textContent: label })));
-  if (b.desc) card.append(h('div', { className: 'body' }, md(b.desc, tid)));
+  const desc = b.fields && b.fields.length ? b.desc.replace(/^[ \t]*✎.*$\n?/gm, '').trim() : b.desc;   // ✎ 줄은 아래 입력 칸으로 그린다
+  if (desc) card.append(h('div', { className: 'body' }, md(desc, tid)));
   if (b.entries.length) card.append(thread(b.entries, tid));
+  const fr = b.fields && b.fields.length ? fieldRow(b.fields) : null, wrap = text => fr ? fr.wrap(text) : text;
   const ed = editor('q:' + b.id, '', tid, b.turn === 'claude' ? '덧붙일 말이 있으면 — 세션이 아직 반영 전입니다' : '답을 적어 주세요 — 추천대로면 "ㅇㅋ"',
-    text => api('/api/answer', { id: tid, item: b.id, text }),
-    text => api('/api/answer', { id: tid, item: b.id, text, send: true }));
-  const ch = b.choices && b.choices.length ? choiceRow(b.choices, ed.querySelector('textarea')) : null;
-  if (b.turn === 'done') card.append(h('details', { className: 'reopen' }, h('summary', { textContent: '다시 답하기' }), h('div', { className: 'answer' }, ch, ed)));
-  else card.append(h('div', { className: 'answer' }, ch, ed));
+    text => api('/api/answer', { id: tid, item: b.id, text: wrap(text) }),
+    text => api('/api/answer', { id: tid, item: b.id, text: wrap(text), send: true }));
+  const ch = b.choices && b.choices.length ? choiceRow(b.choices, ed.querySelector('textarea'), b.multi, ed.querySelector('button.primary')) : null;
+  if (b.turn === 'done') card.append(h('details', { className: 'reopen' }, h('summary', { textContent: '다시 답하기' }), h('div', { className: 'answer' }, ch, fr, ed)));
+  else card.append(h('div', { className: 'answer' }, ch, fr, ed));
   return card;
 }
 

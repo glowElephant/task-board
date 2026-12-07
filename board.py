@@ -252,6 +252,28 @@ def choices(desc):
     return out if len(out) >= 2 else []
 
 
+# A2UI(Google, 12-07 #478)식 질문 부품 — 세션은 정해진 몇 가지 모양만 쓰고 화면이 그 모양을 단추·칸으로 그린다(글 대신 누르기).
+# 단추 하나 = 바로 보냄(A2UI Button 의 action), 여러 개 고르기·입력 칸 = 화면에만 두었다가 [보내기]로 한 번에(A2UI 의 입력 부품 → 다음 action 에 실림).
+MULTI = re.compile(r"\(여러\s*개\)")
+FIELD = re.compile(r"^\s*✎\s*([^:：\n]+?)\s*[:：][ \t]*(.*)$", re.M)
+
+
+def fields(desc):
+    """`✎ 이름: 기본값` 줄 → 입력 칸(기본값이 미리 들어가 있어 맞으면 [보내기]만)."""
+    return [{"label": m.group(1).strip()[:40], "value": m.group(2).strip()} for m in FIELD.finditer(desc)]
+
+
+def shape(b):
+    """질문이 화면에 어떻게 그려지나 — say --ask 가 세션에게 바로 알려 준다(모양을 틀리면 단추가 안 생겨 사용자가 글로 답해야 한다)."""
+    cs, fs, out = b.get("choices") or [], b.get("fields") or [], []
+    if cs:
+        rec = next((c["key"] for c in cs if c["rec"]), "")
+        out.append(("여러 개 고르기 " if b.get("multi") else "단추 ") + "·".join(c["key"] for c in cs) + (f" 추천 {rec}" if rec else " — 추천 표시 없음"))
+    if fs:
+        out.append(f"입력 칸 {len(fs)}개")
+    return ", ".join(out)
+
+
 def parse(body):
     """본문 → 블록 목록: md / item(### [ ] Q1. 제목 ~ 다음 제목) / memo(## 메모 아래)."""
     lines = body.split("\n")
@@ -283,6 +305,8 @@ def parse(body):
             b["entries"] = [{"who": e["who"], "text": e["text"]} for e in ents]
             b["turn"] = turn(b["status"], ents)
             b["choices"] = choices(b["desc"])
+            b["multi"] = bool(b["choices"]) and bool(MULTI.search(b["title"] + "\n" + b["desc"]))
+            b["fields"] = fields(b["desc"])
         elif b["type"] == "memo":
             desc, ents = scan(lines)
             b["desc"] = "\n".join(desc).strip()
@@ -1884,10 +1908,11 @@ def picked(b, ans):
     """답이 'A'·'ㅇㅋ' 뿐이면 배달 글에 무엇을 골랐는지가 없어 자동 권한 검사가 승인으로 못 본다(12-07 #474: #460 'A' 다음 고치기가
     막힘) — 고른 선택지 글을 같이 싣는다. 사용자는 화면에서 그 선택지를 보고 골랐다."""
     cs = b.get("choices") or []
-    m = re.match(r"\s*([A-Za-z])(?![A-Za-z])", ans)
-    c = next((c for c in cs if m and c["key"] == m.group(1).upper()), None) or \
-        (next((c for c in cs if c["rec"]), None) if re.match(r"\s*(ㅇㅋ|ㄱ|ok|오케이|좋아|추천)", ans, re.I) else None)
-    return f"\n    (고른 것 {c['key']}: {c['text'][:300]})" if c else ""
+    m = re.match(r"\s*([A-Za-z](?:\s*[,·/]\s*[A-Za-z])*)(?![A-Za-z])", ans)   # 'A' 또는 여러 개 고르기 'A, C'
+    keys = re.findall(r"[A-Za-z]", m.group(1).upper()) if m else []
+    got = [c for c in cs if c["key"] in keys] or \
+        ([c for c in cs if c["rec"]][:1] if re.match(r"\s*(ㅇㅋ|ㄱ|ok|오케이|좋아|추천)", ans, re.I) else [])
+    return "\n    (고른 것 " + " / ".join(f"{c['key']}: {c['text'][:300 // len(got)]}" for c in got) + ")" if got else ""
 
 
 def report_text(tid, d, channel=False):
@@ -2051,7 +2076,12 @@ def cmd_say(a):
                 qid = qid_next(have)
                 ask = a.ask.replace(first, first[:m.start(2)] + qid + first[m.end(2):], 1)
                 did.append(f"{m.group(2)} 가 이미 있어")
-            text = add_to_sec(text, "정할 것", fix_where(ask, "정할 것", o).strip("\n").split("\n"), top=False); did.append(f"새 질문 {qid}")
+            text = add_to_sec(text, "정할 것", fix_where(ask, "정할 것", o).strip("\n").split("\n"), top=False)
+            q = next(b for b in parse(split(text)[1]) if b["type"] == "item" and b["id"] == qid)
+            did.append(f"새 질문 {qid}({shape(q) or '글로만 답'})")
+            if not q["choices"] and not q["fields"]:
+                print(f"알림: {qid} 는 단추·칸이 없어 사용자가 글로 답해야 합니다 — 고를 게 있으면 설명 첫 줄을 `A 이름(추천) · B 이름`,"
+                      " 여러 개면 `(여러 개)` 를 붙이고, 값을 받으려면 `✎ 이름: 기본값` 줄(board 스킬 '질문 부품')", file=sys.stderr)
         for qid, ans in a.answer:
             text = append_lines(text, qid, say_lines(fix_where(ans, "정할 것", o))); did.append(qid + " 답")
         for qid in a.decide:
