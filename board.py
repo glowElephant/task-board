@@ -285,6 +285,31 @@ def fields(desc):
     return [{"label": m.group(1).strip()[:40], "value": m.group(2).strip()} for m in FIELD.finditer(desc)]
 
 
+A2UI_BLOCK = re.compile(r"^```a2ui[ \t]*\n(.*?)^```", re.S | re.M)
+A2UI_PARTS = {"Text", "Image", "Icon", "Row", "Column", "List", "Card", "Tabs", "Modal", "Divider", "Button", "TextField", "CheckBox",
+              "ChoicePicker", "Slider", "DateTimeInput", "Event", "openUrl", "surface"}
+
+
+def a2ui_check(text):
+    """세션이 짠 화면(```a2ui) 가벼운 검사 — 화면이 못 그리는 것(모르는 부품·root 없음·괄호·따옴표)을 say 가 그 자리에서 알린다.
+    A2UI 가 부품 목록(스키마)으로 에이전트 출력을 거르는 것과 같은 자리. 자세한 문법 오류는 화면이 줄 번호와 함께 보여 준다."""
+    out = []
+    for m in A2UI_BLOCK.finditer(text):
+        src = re.sub(r'r?"""[\s\S]*?"""|r?"(?:\\.|[^"\\\n])*"', '""', m.group(1))
+        if src.count('"') % 2:
+            out.append("따옴표가 안 닫힘")
+        src = re.sub(r'"[^"]*"', '""', src)
+        bad = sorted({n for n in re.findall(r"\b([A-Za-z_]\w*)\s*\(", src) if n not in A2UI_PARTS})
+        if bad:
+            out.append("모르는 부품 " + "·".join(bad))
+        if not re.search(r"(?m)^\s*root\s*=", src):
+            out.append("root = … 가 없음")
+        for a, b in ("()", "[]", "{}"):
+            if src.count(a) != src.count(b):
+                out.append(f"'{a}' '{b}' 짝이 안 맞음")
+    return out
+
+
 def shape(b):
     """질문이 화면에 어떻게 그려지나 — say --ask 가 세션에게 바로 알려 준다(모양을 틀리면 단추가 안 생겨 사용자가 글로 답해야 한다)."""
     cs, fs, out = b.get("choices") or [], b.get("fields") or [], []
@@ -293,6 +318,8 @@ def shape(b):
         out.append(("여러 개 고르기 " if b.get("multi") else "단추 ") + "·".join(c["key"] for c in cs) + (f" 추천 {rec}" if rec else " — 추천 표시 없음"))
     if fs:
         out.append(f"입력 칸 {len(fs)}개")
+    if A2UI_BLOCK.search(b.get("desc", "")):
+        out.append("화면(a2ui)")
     return ", ".join(out)
 
 
@@ -2093,6 +2120,9 @@ def cmd_say(a):
     f, d = resolve(a.task)
     text = f.read_text(encoding="utf-8")
     did, o = [], doc_secs(text)
+    for t in [a.ask, a.memo, a.report, *(x[1] for x in a.answer)]:
+        for msg in a2ui_check(t or ""):
+            print(f"알림: 화면(a2ui) — {msg}. 화면엔 그 자리에 오류가 뜬다(board 스킬 '세션이 짜는 화면')", file=sys.stderr)
     try:
         if a.now:
             # 12-07 #474 사용자 "왜 항상 ㄱ 라고 쓰라고 하는지" — 옛 규칙을 실은 채 떠 있는 세션이 아직 'ㄱ' 를 요구한다. 답은 아무 말이나 된다.
@@ -2111,7 +2141,7 @@ def cmd_say(a):
             text = add_to_sec(text, "정할 것", fix_where(ask, "정할 것", o).strip("\n").split("\n"), top=False)
             q = next(b for b in parse(split(text)[1]) if b["type"] == "item" and b["id"] == qid)
             did.append(f"새 질문 {qid}({shape(q) or '글로만 답'})")
-            if not q["choices"] and not q["fields"]:
+            if not q["choices"] and not q["fields"] and not A2UI_BLOCK.search(q["desc"]):
                 print(f"알림: {qid} 는 단추·칸이 없어 사용자가 글로 답해야 합니다 — 고를 게 있으면 설명 첫 줄을 `A 이름(추천) · B 이름`,"
                       " 여러 개면 `(여러 개)` 를 붙이고, 값을 받으려면 `✎ 이름: 기본값` 줄(board 스킬 '질문 부품')", file=sys.stderr)
         for qid, ans in a.answer:

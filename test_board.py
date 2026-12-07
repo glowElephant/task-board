@@ -597,3 +597,12 @@ print("desc_ui ok")
 _cs = board.choices("A 고침(추천 — 10분 넘게 안 오면 '연락 없음 · N시간 전 값'으로 회색. PR 하나) · B 그대로")
 assert [c["key"] for c in _cs] == ["A", "B"] and _cs[0]["more"].endswith("PR 하나") and _cs[0]["more"].startswith("10분"), _cs
 print("split_dot ok")
+
+# 세션이 짜는 화면(a2ui) 검사(12-07 #478 "굉장히 플렉서블해")
+_ok = "```a2ui\nroot = Card(Column([Text(\"제목 (괄호)\", \"h2\"), Button(Text(\"올림\"), \"primary\", Event(\"push\", {n: 4}))]))\n```"
+assert board.a2ui_check("앞 글\n" + _ok + "\n뒤 글") == [], board.a2ui_check(_ok)
+assert board.a2ui_check("```a2ui\nroot = Card(Foo(\"a\")\n```") == ["모르는 부품 Foo", "'(' ')' 짝이 안 맞음"], board.a2ui_check("```a2ui\nroot = Card(Foo(\"a\")\n```")
+assert board.a2ui_check("```a2ui\nx = Text(\"a\")\n```") == ["root = … 가 없음"]
+_b = next(b for b in board.parse("## 정할 것\n### [ ] Q1. 올릴까?\n" + _ok + "\n") if b["type"] == "item")
+assert board.shape(_b) == "화면(a2ui)", board.shape(_b)
+print("a2ui ok")

@@ -100,6 +100,26 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .opt.on .k { background: var(--me); color: #fff; border-color: var(--me); }
 .chint { font-size: 11.5px; color: var(--muted); margin: 0 0 8px; }
 /* A2UI 식 글 그리기 — '지금:' 은 머리 카드, '이름: 값' 목록은 왼쪽 이름·오른쪽 값 줄, 섹션 목록 항목은 카드 */
+/* a2ui — 세션이 짠 화면(A2UI 기본 부품) */
+.a2ui { margin: 8px 0; font-size: 14px; }
+.a2ui .a-card { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface); }
+.a2ui .a-column { display: flex; flex-direction: column; gap: 8px; } .a2ui .a-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.a2ui .a-row > * { min-width: 0; }
+.a2ui .a-text p { margin: 0; } .a2ui .a-h1 { font-size: 24px; font-weight: 700; } .a2ui .a-h2 { font-size: 20px; font-weight: 700; } .a2ui .a-h3 { font-size: 17px; font-weight: 600; }
+.a2ui .a-h4 { font-size: 15px; font-weight: 600; } .a2ui .a-h5 { font-size: 13px; font-weight: 600; color: var(--muted); } .a2ui .a-caption { font-size: 12px; color: var(--muted); }
+.a2ui .a-div { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; } .a2ui .a-div.a-v { border-top: 0; border-left: 1px solid var(--line); width: 0; align-self: stretch; margin: 0 4px; }
+.a2ui .a-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; } .a2ui .a-list.a-plain { list-style: none; padding-left: 0; } .a2ui .a-list.a-hz { flex-direction: row; flex-wrap: wrap; }
+.a2ui .a-img { max-width: 100%; border-radius: 10px; object-fit: cover; } .a2ui .a-icon { width: 40px; height: 40px; } .a2ui .a-avatar { width: 56px; height: 56px; border-radius: 50%; }
+.a2ui .a-smallFeature { max-height: 120px; } .a2ui .a-mediumFeature { max-height: 220px; } .a2ui .a-largeFeature, .a2ui .a-header { max-height: 360px; width: 100%; }
+.a2ui .a-btn { border-radius: 999px; padding: 6px 16px; } .a2ui .a-btn.a-bl { border-color: transparent; background: none; color: var(--me); }
+.a2ui .a-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; } .a2ui .a-lab { font-size: 12.5px; color: var(--muted); }
+.a2ui .a-check { display: flex; gap: 6px; align-items: center; } .a2ui .a-slider { display: flex; gap: 8px; align-items: center; } .a2ui .a-slider input { flex: 1; }
+.a2ui .a-choice { display: flex; flex-wrap: wrap; gap: 6px; } .a2ui .a-opt { border-radius: 10px; padding: 6px 12px; } .a2ui .a-chips .a-opt { border-radius: 999px; }
+.a2ui .a-opt.on { background: var(--me-soft); border-color: var(--me); }
+.a2ui .a-tabbar { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; } .a2ui .a-tabbar button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
+.a2ui .a-tabbar button.on { border-bottom-color: var(--me); color: var(--me); }
+.a2ui .a-modal > summary { cursor: pointer; list-style: none; } .a2ui .a-bad, .a-err b { color: #d92d20; font-size: 12.5px; }
+.a-err { border: 1px dashed #d92d20; border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
 .md p.nowline { font-size: 16px; font-weight: 600; line-height: 1.45; padding: 10px 14px; border-radius: 12px; border-left: 4px solid var(--wait); background: var(--wait-soft); }
 .md p.nowline.stop { border-left-color: #d92d20; } .md p.nowline.fin { border-left-color: var(--done); background: var(--done-soft); }
 .md p.nowline .lb { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); margin-bottom: 2px; }
@@ -272,6 +292,140 @@ async function api(path, body) {
 const when = t => { const d = new Date(t * 1000); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const shortSession = s => (s || '').replace(/\s*\[[0-9a-f]+\]$/, '');
 
+// ==a2ui== 세션이 짜는 화면(12-07 #478 사용자 "굉장히 플렉서블해 딱딱하지않고") — Google A2UI Express 문법의 부분집합.
+// 문서의 ```a2ui 블록을 기본 부품(Text·Row·Column·Card·List·Tabs·Modal·Divider·Image·Icon·Button·TextField·CheckBox·ChoicePicker·Slider·DateTimeInput)으로 그린다.
+// 단추의 Event(이름, {맥락}) 를 누르면 그 질문(밖이면 메모)의 답으로 세션에 보낸다(A2UI action). 글은 전부 textContent·DOMPurify — 스크립트 없음.
+const A2SIG = { Text: ['text', 'variant'], Image: ['url', 'description', 'fit', 'variant'], Icon: ['name'], Row: ['children', 'justify', 'align'],
+  Column: ['children', 'justify', 'align'], List: ['children', 'direction', 'align', 'listStyle'], Card: ['child'], Tabs: ['tabs'], Modal: ['trigger', 'content'],
+  Divider: ['axis'], Button: ['child', 'variant', 'action'], TextField: ['label', 'value', 'variant', 'validationRegexp'], CheckBox: ['label', 'value'],
+  ChoicePicker: ['label', 'variant', 'options', 'value', 'displayStyle', 'filterable'], Slider: ['label', 'min', 'max', 'value'],
+  DateTimeInput: ['value', 'enableDate', 'enableTime', 'min', 'max', 'label'], Event: ['name', 'context'], openUrl: ['url'] };
+function a2uiParse(src) {
+  let i = 0;
+  const err = m => { const ln = src.slice(0, i).split('\n').length; throw new Error(`${ln}번째 줄: ${m}`); };
+  const ws = () => { for (;;) { while (i < src.length && /\s/.test(src[i])) i++; if (src[i] === '#' || src.startsWith('//', i)) { while (i < src.length && src[i] !== '\n') i++; } else return; } };
+  const peek = () => (ws(), src[i]);
+  const eat = c => { if (peek() !== c) err(`'${c}' 가 와야 하는데 '${src[i] ?? '끝'}'`); i++; };
+  const ident = () => { ws(); const m = /^@?[\p{L}_][\p{L}\p{N}_]*/u.exec(src.slice(i)); if (!m) err(`이름이 와야 하는데 '${src[i] ?? '끝'}'`); i += m[0].length; return m[0]; };
+  const str = () => {
+    const raw = src[i] === 'r'; if (raw) i++;
+    const tri = src.startsWith('"""', i), q = tri ? '"""' : '"'; i += q.length; let out = '';
+    while (i < src.length && !src.startsWith(q, i)) {
+      if (!raw && src[i] === '\\') { const c = src[i + 1]; out += { n: '\n', t: '\t', '"': '"', '\\': '\\' }[c] ?? c; i += 2; } else out += src[i++];
+    }
+    if (i >= src.length) err('따옴표가 안 닫힘'); i += q.length; return out;
+  };
+  const val = () => {
+    const c = peek();
+    if (c === '"' || (c === 'r' && src[i + 1] === '"')) return str();
+    if (c === '[') { i++; const a = []; while (peek() !== ']') { a.push(val()); if (peek() === ',') i++; else break; } eat(']'); return a; }
+    if (c === '{') { i++; const o = {}; while (peek() !== '}') { const k = peek() === '"' ? str() : ident(); eat(':'); o[k] = val(); if (peek() === ',') i++; else break; } eat('}'); return o; }
+    if (c === '$') { const m = /^\$[^\s,)\]}]*/.exec(src.slice(i)); i += m[0].length; const p = m[0].slice(1); return { $path: p.startsWith('/') ? p : '/' + p }; }
+    const num = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/.exec(src.slice(i));
+    if (num) { i += num[0].length; return Number(num[0]); }
+    const name = ident();
+    if (name === 'true' || name === 'false') return name === 'true';
+    if (name === 'null' || name === '_') return null;
+    if (peek() !== '(') return { $ref: name };
+    i++; const args = [], kw = {};
+    while (peek() !== ')') {
+      const save = i, k = /^[\p{L}_][\p{L}\p{N}_]*\s*=(?!=)/u.exec(src.slice(i));
+      if (k) { i += k[0].length; kw[k[0].replace(/\s*=$/, '')] = val(); } else { i = save; args.push(val()); }
+      if (peek() === ',') i++; else break;
+    }
+    eat(')');
+    return { $call: name, args, kw };
+  };
+  const vars = {}, data = {};
+  while (peek() !== undefined) {
+    if (src[i] === '$') { const p = val().$path; eat('='); data[p] = val(); continue; }
+    const save = i, name = ident();
+    if (peek() === '(') { i = save; val(); continue; }   // surface(...) 같은 홀로 부르기 — 보드는 한 화면이라 무시
+    eat('='); vars[name] = val();
+  }
+  if (!vars.root) throw new Error('root = … 가 없음');
+  return { vars, data };
+}
+function a2uiRender(prog, { onEvent, img, inline }) {
+  const model = {}, watch = []; let nloc = 0;
+  const get = p => p.split('/').filter(Boolean).reduce((o, k) => o == null ? undefined : o[k], model);
+  const set = (p, v, quiet) => { const ks = p.split('/').filter(Boolean); let o = model; ks.slice(0, -1).forEach(k => { o = o[k] ??= {}; }); o[ks.at(-1)] = v; if (!quiet) watch.forEach(w => w()); };
+  Object.entries(prog.data).forEach(([p, v]) => set(p, v, true));
+  const deref = x => { const seen = new Set(); while (x && x.$ref) { if (seen.has(x.$ref)) throw new Error(`${x.$ref} 가 자기를 부름`); seen.add(x.$ref); if (!(x.$ref in prog.vars)) throw new Error(`없는 이름 ${x.$ref}`); x = prog.vars[x.$ref]; } return x; };
+  const props = call => { const sig = A2SIG[call.$call] || [], o = { ...call.kw }; call.args.forEach((a, n) => { if (sig[n] && a !== null) o[sig[n]] = a; }); return o; };
+  const now = x => { x = deref(x); return x && x.$path ? get(x.$path) : x; };
+  const txt = x => { const v = now(x); return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); };
+  const bind = (x, f) => { f(now(x)); if (deref(x)?.$path) watch.push(() => f(now(x))); };
+  const slot = (x, init) => { const d = deref(x); if (d && d.$path) { if (get(d.$path) === undefined) set(d.$path, init, true); return d.$path; } const q = `/_local/${nloc++}`; set(q, d ?? init, true); return q; };
+  const kids = x => { x = deref(x); return (Array.isArray(x) ? x : x == null ? [] : [x]).map(node); };
+  const flex = { start: 'flex-start', end: 'flex-end', center: 'center', spaceBetween: 'space-between', spaceAround: 'space-around', spaceEvenly: 'space-evenly', stretch: 'stretch' };
+  const ICON = { check: '✓', close: '✕', warning: '⚠', error: '⛔', info: 'ℹ', star: '★', favorite: '♥', schedule: '⏱', calendarToday: '📅', event: '📅', person: '👤',
+    home: '⌂', search: '🔍', settings: '⚙', send: '➤', arrowForward: '→', arrowBack: '←', add: '+', remove: '−', delete: '🗑', edit: '✎', flight: '✈', phone: '☎', mail: '✉', lock: '🔒', help: '?' };
+  const field = (lab, input) => h('label', { className: 'a-field' }, lab != null ? h('span', { className: 'a-lab', textContent: txt(lab) }) : null, input);
+  function act(a, btn) {
+    a = deref(a); if (!a || !a.$call) return;
+    const p = props(a);
+    if (a.$call === 'openUrl') { const u = txt(p.url); if (/^https?:\/\//.test(u)) window.open(u, '_blank', 'noopener'); return; }
+    if (a.$call !== 'Event') return;
+    const ctx = {}; Object.entries(deref(p.context) || {}).forEach(([k, v]) => { ctx[k] = now(v); });
+    onEvent({ name: txt(p.name), context: ctx, label: btn.textContent.trim().slice(0, 80), userMessage: p.userMessage == null ? '' : txt(p.userMessage) }, btn);
+  }
+  function node(x) {
+    x = deref(x);
+    if (x == null) return document.createTextNode('');
+    if (typeof x !== 'object' || x.$path) { const e = h('span', { className: 'a-text' }); bind(x, v => { e.textContent = v == null ? '' : String(v); }); return e; }
+    if (!x.$call) return h('span', { className: 'a-bad', textContent: '부품이 아님: ' + JSON.stringify(x).slice(0, 60) });
+    const p = props(x), t = x.$call;
+    switch (t) {
+      case 'Text': { const e = h('div', { className: 'a-text a-' + (['h1', 'h2', 'h3', 'h4', 'h5', 'caption'].includes(p.variant) ? p.variant : 'body') });
+        bind(p.text, v => { e.innerHTML = inline(v == null ? '' : String(v)); }); return e; }
+      case 'Image': { const e = h('img', { className: 'a-img a-' + (p.variant || 'mediumFeature'), alt: txt(p.description), loading: 'lazy' });
+        const u = img(txt(p.url)); if (u) e.src = u; if (p.fit) e.style.objectFit = p.fit === 'scaleDown' ? 'scale-down' : p.fit; return e; }
+      case 'Icon': { const n = txt(p.name); return h('span', { className: 'a-icon', title: n, textContent: ICON[n] || '•' }); }
+      case 'Row': case 'Column': { const e = h('div', { className: 'a-' + t.toLowerCase() }, kids(p.children));
+        if (flex[p.justify]) e.style.justifyContent = flex[p.justify]; if (flex[p.align]) e.style.alignItems = flex[p.align]; return e; }
+      case 'List': { const e = h(p.listStyle === 'ordered' ? 'ol' : 'ul', { className: 'a-list' + (p.direction === 'horizontal' ? ' a-hz' : '') + (p.listStyle === 'none' || !p.listStyle ? ' a-plain' : '') },
+        kids(p.children).map(k => h('li', {}, k))); return e; }
+      case 'Card': return h('div', { className: 'a-card' }, node(p.child));
+      case 'Divider': return h('hr', { className: 'a-div' + (p.axis === 'vertical' ? ' a-v' : '') });
+      case 'Modal': return h('details', { className: 'a-modal' }, h('summary', {}, node(p.trigger)), node(p.content));
+      case 'Tabs': { const tabs = (deref(p.tabs) || []).map(deref), bar = h('div', { className: 'a-tabbar' }), panes = tabs.map(tb => h('div', { className: 'a-pane' }, node(tb.child)));
+        const show = n => { panes.forEach((x, k) => { x.hidden = k !== n; }); [...bar.children].forEach((b, k) => b.classList.toggle('on', k === n)); };
+        tabs.forEach((tb, n) => bar.append(h('button', { type: 'button', textContent: txt(tb.title), onclick: () => show(n) }))); show(0); return h('div', { className: 'a-tabs' }, bar, ...panes); }
+      case 'Button': { const b = h('button', { type: 'button', className: 'a-btn' + (p.variant === 'primary' ? ' primary' : p.variant === 'borderless' ? ' a-bl' : '') }, node(p.child));
+        b.onclick = () => act(p.action, b); return b; }
+      case 'TextField': { const q = slot(p.value, ''), long = p.variant === 'longText';
+        const e = h(long ? 'textarea' : 'input', long ? { rows: 3 } : { type: p.variant === 'number' ? 'number' : p.variant === 'obscured' ? 'password' : 'text' });
+        e.value = get(q) ?? ''; e.oninput = () => set(q, p.variant === 'number' ? Number(e.value) : e.value); return field(p.label, e); }
+      case 'CheckBox': { const q = slot(p.value, false), e = h('input', { type: 'checkbox', checked: !!get(q) }); e.onchange = () => set(q, e.checked);
+        return h('label', { className: 'a-check' }, e, h('span', { textContent: txt(p.label) })); }
+      case 'ChoicePicker': { const q = slot(p.value, []), multi = p.variant !== 'mutuallyExclusive', opts = (deref(p.options) || []).map(deref);
+        const cur = () => [].concat(get(q) ?? []), box = h('div', { className: 'a-choice' + (p.displayStyle === 'chips' ? ' a-chips' : '') });
+        const draw = () => box.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', cur().includes(b.dataset.v)));
+        opts.forEach(o => { const v = txt(o.value); box.append(h('button', { type: 'button', className: 'a-opt', textContent: txt(o.label), onclick: () => {
+          const c = cur(); set(q, multi ? (c.includes(v) ? c.filter(x => x !== v) : [...c, v]) : [v]); draw(); } }));
+          box.lastChild.dataset.v = v; });
+        draw(); return field(p.label, box); }
+      case 'Slider': { const q = slot(p.value, 0), out = h('b', {}), e = h('input', { type: 'range', min: now(p.min) ?? 0, max: now(p.max) ?? 100, value: get(q) ?? 0 });
+        const show = () => { out.textContent = String(get(q) ?? ''); }; e.oninput = () => { set(q, Number(e.value)); show(); }; show(); return field(p.label, h('span', { className: 'a-slider' }, e, out)); }
+      case 'DateTimeInput': { const q = slot(p.value, ''), d = p.enableDate !== false, tm = !!p.enableTime;
+        const e = h('input', { type: d && tm ? 'datetime-local' : tm ? 'time' : 'date', value: get(q) ?? '' }); e.oninput = () => set(q, e.value); return field(p.label, e); }
+      default: return h('span', { className: 'a-bad', textContent: `모르는 부품 ${t} — 쓸 수 있는 것: ${Object.keys(A2SIG).filter(k => k !== 'Event' && k !== 'openUrl').join(' · ')}` });
+    }
+  }
+  return h('div', { className: 'a2ui' }, node({ $ref: 'root' }));
+}
+// ==/a2ui==
+// a2ui 단추 → 그 질문(밖이면 메모)의 답으로 보낸다. 배달 글에 '(누름: 이름 {맥락})' 이 실려 세션이 무엇을 눌렀는지 안다
+async function a2Send(ev, btn) {
+  const item = (btn.closest('.item')?.id || '').replace(/^q-/, '') || '메모';
+  const ctx = Object.keys(ev.context).length ? ' ' + JSON.stringify(ev.context) : '';
+  btn.disabled = true;
+  try {
+    cur = await api('/api/answer', { id: cur.id, item, text: `${ev.userMessage || ev.label || ev.name}\n(누름: ${ev.name}${ctx})`, send: true });
+    await refreshList(true); renderTask();
+  } catch (e) { btn.disabled = false; btn.title = '실패: ' + e.message; }
+}
 function md(text, tid, fold) {
   const box = h('div', { className: 'md' });
   // template 안은 그림을 안 받는다 — 주소를 고치기 전에 엉뚱한 /img/… 를 받지 않게. ?v=수정 시각이면 서버가 '안 바뀜'으로 내줘 다시 안 받는다
@@ -310,6 +464,14 @@ function md(text, tid, fold) {
   if (fold) [...tpl.content.children].filter(x => x.tagName === 'UL' || x.tagName === 'OL').flatMap(x => [...x.children]).forEach(li => {
     const sub = [...li.children].filter(x => x.tagName === 'UL' || x.tagName === 'OL');
     if (sub.length) li.append(h('details', { className: 'more' }, h('summary', { textContent: '자세히' }), ...sub));
+  });
+  tpl.content.querySelectorAll('pre > code.language-a2ui').forEach(code => {   // 세션이 짠 화면
+    let ui;
+    try {
+      ui = a2uiRender(a2uiParse(code.textContent), { onEvent: a2Send, inline: v => DOMPurify.sanitize(marked.parseInline(v)),
+        img: u => /^https?:\/\//.test(u) ? u : /^[\w.\/-]+$/.test(u) && !u.startsWith('/') ? `/files/${encodeURIComponent(tid)}/${u}` : '' });
+    } catch (e) { ui = h('div', { className: 'a-err' }, h('b', { textContent: '화면을 못 그림 — ' + e.message }), h('pre', { textContent: code.textContent })); }
+    code.parentElement.replaceWith(ui);
   });
   box.append(tpl.content);
   box.querySelectorAll('pre > code.language-mermaid').forEach(code => {
@@ -556,7 +718,7 @@ function editor(key, value, tid, placeholder, onSave, onSend) {
 function thread(entries, tid) {
   return h('div', { className: 'thread' }, entries.map(e =>
     h('div', { className: 'say ' + e.who + (e.new ? ' new' : '') }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null),
-      e.who === 'claude' && e.text.includes('\n') ? h('div', { className: 'txt' }, md(e.text.split('\n')[0], tid),
+      e.who === 'claude' && e.text.includes('\n') && !e.text.includes('```a2ui') ? h('div', { className: 'txt' }, md(e.text.split('\n')[0], tid),
         h('details', { className: 'more' }, h('summary', { textContent: '자세히' }), md(e.text.split('\n').slice(1).join('\n'), tid)))
       : h('div', { className: 'txt' }, md(e.new ? markNew(e.text, [0]) : e.text, tid)))));
 }
