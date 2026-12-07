@@ -225,19 +225,29 @@ def turn(status, ents):
 OPT = re.compile(r"(?:^|(?<=\s))(?:[-*]\s+)?(\*\*)?([A-H])(?:\*\*)?\s+(?=\S)")
 
 
+def split_dot(ln):
+    """' · ' 로 나누되 괄호 안은 안 나눈다 — 'A 고침(… '연락 없음 · N시간 전 값'…) · B 그대로' 가 셋으로 쪼개져 설명이 잘렸다(12-07 #477)."""
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(ln):
+        depth += ch in "(（[" and 1 or ch in ")）]" and -1 or 0
+        if depth <= 0 and ln.startswith(" · ", i) and (i == 0 or ln[i - 1] != " "):
+            out.append(ln[start:i]); start = i + 3
+    return out + [ln[start:]]
+
+
 def choices(desc):
     """질문 설명의 선택지 → 화면의 객관식 단추(11-17 사용자 "객관식으로 선택할 수 있게"). 세션이 이미 쓰는 두 모양을 읽는다:
     한 줄 `A 이름(추천) · B 이름 · C 이름`(첫 칸은 앞에 말이 있어도 됨), 또는 줄마다 `A 이름` / `**A 이름**`.
     A 부터 차례로 둘 이상일 때만. 이름 = 굵은 글씨, 없으면 첫 `(`·`:`·`—`·`. ` 앞."""
     segs = []
-    for ln in desc.split("\n"):
-        parts = re.split(r"\s+·\s+", re.sub(r"^\s*·\s*", "", ln))   # 줄 머리 `· B …`(앞 줄에 이어 쓴 선택지)도
+    for n, ln in enumerate(desc.split("\n")):
+        parts = split_dot(re.sub(r"^\s*·\s*", "", ln))   # 줄 머리 `· B …`(앞 줄에 이어 쓴 선택지)도
         for i, part in enumerate(parts):
             m = (OPT.search if i == 0 and len(parts) > 1 else OPT.match)(part)
             if m and (m.start() == 0 or len(parts) > 1):
-                segs.append((m.group(2), bool(m.group(1)), part[m.end():]))
+                segs.append((m.group(2), bool(m.group(1)), part[m.end():], n, part[:m.start()].strip() if i == 0 else ""))
     out = []
-    for key, bold_open, rest in segs:
+    for key, bold_open, rest, n, lead in segs:
         if key == "A":
             if len(out) >= 2:
                 break
@@ -247,9 +257,21 @@ def choices(desc):
         b = re.match(r"\*\*(.+?)\*\*", rest) or (bold_open and re.match(r"(.+?)\*\*", rest))
         name = b.group(1) if b else re.split(r"\s*[(（:：]|\s+—|\.\s", rest, maxsplit=1)[0]
         name = re.sub(r"\*\*|`", "", name).strip()
+        text = re.sub(r"\*\*|`", "", rest).strip()
+        more = text[len(name):].strip() if text.startswith(name) else text   # 카드 아랫줄 — 이름 뒤 설명, '(추천 — 이유)' 는 '이유'만(추천은 배지)
+        more = re.sub(r"^\((.*)\)$", r"\1", more).strip()
+        more = re.sub(r"^추천\s*(?:[—\-:,·.]\s*)?", "", more).strip(" —-:·.")
         out.append({"key": key, "label": name[:28] + ("…" if len(name) > 28 else ""), "rec": "추천" in rest,
-                    "text": re.sub(r"\*\*|`", "", rest).strip()})
+                    "text": text, "more": more, "ln": n, "lead": lead})
     return out if len(out) >= 2 else []
+
+
+def desc_ui(desc, cs):
+    """화면용 설명 — 선택지 줄(카드로 그린다)과 ✎ 줄(입력 칸으로 그린다)은 뺀다. 선택지 앞에 붙은 말('어느 쪽? A … · B …')은 남긴다."""
+    lead = {c["ln"]: c["lead"] for c in cs if c["key"] == "A"}
+    used = {c["ln"] for c in cs}
+    out = [lead.get(n, "") if n in used else ln for n, ln in enumerate(desc.split("\n"))]
+    return FIELD.sub("", "\n".join(l for n, l in enumerate(out) if n not in used or l)).strip()
 
 
 # A2UI(Google, 12-07 #478)식 질문 부품 — 세션은 정해진 몇 가지 모양만 쓰고 화면이 그 모양을 단추·칸으로 그린다(글 대신 누르기).
@@ -307,6 +329,7 @@ def parse(body):
             b["choices"] = choices(b["desc"])
             b["multi"] = bool(b["choices"]) and bool(MULTI.search(b["title"] + "\n" + b["desc"]))
             b["fields"] = fields(b["desc"])
+            b["desc_ui"] = desc_ui(b["desc"], b["choices"])
         elif b["type"] == "memo":
             desc, ents = scan(lines)
             b["desc"] = "\n".join(desc).strip()

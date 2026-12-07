@@ -586,3 +586,14 @@ with _cl2.redirect_stderr(_e):
     board.wordy("가" * 130, "Q1 답")
 assert "130자" in _e.getvalue()
 print("wordy ok")
+
+# 화면용 설명·선택지 카드 아랫줄(12-07 #478 "구글a2ui봐봐 어떻게 그려주는지")
+_cs = board.choices("어느 쪽? A 막는다(추천 — 두 번 주문 사고) · B 경고만(눌림 표시) · C 그대로")
+assert [(c["label"], c["more"]) for c in _cs] == [("막는다", "두 번 주문 사고"), ("경고만", "눌림 표시"), ("그대로", "")], _cs
+assert board.desc_ui("설명 줄\n어느 쪽? A 막는다(추천) · B 그대로\n✎ 기한: 1\n끝 줄", board.choices("설명 줄\n어느 쪽? A 막는다(추천) · B 그대로")) == "설명 줄\n어느 쪽?\n\n끝 줄"
+assert board.desc_ui("A 가 · B 나", board.choices("A 가 · B 나")) == ""
+print("desc_ui ok")
+
+_cs = board.choices("A 고침(추천 — 10분 넘게 안 오면 '연락 없음 · N시간 전 값'으로 회색. PR 하나) · B 그대로")
+assert [c["key"] for c in _cs] == ["A", "B"] and _cs[0]["more"].endswith("PR 하나") and _cs[0]["more"].startswith("10분"), _cs
+print("split_dot ok")
