@@ -631,3 +631,27 @@ with _cl2.redirect_stderr(_io2.StringIO()), _cl2.redirect_stdout(_io2.StringIO()
 assert board.split((_t3 / "task.md").read_text(encoding="utf-8"))[0]["status"] == "진행 중"   # 끝난 작업에 새 질문 = 다시 엶
 board.BOARD = _real_board
 print("held-said ok")
+
+# 같은 자리 화면 바꾸기(say --ui, A2UI updateComponents) · 단추 누름 배달엔 --ui 안내(12-08 #478 "인터랙션한듯한 ui")
+_t4 = _pl2.Path(_tf2.mkdtemp()) / "화면"; _t4.mkdir()
+(_t4 / "task.md").write_text(DOC.replace("### [v] Q3. 끝난 것\n-> ㅇㅋ", "### [ ] Q3. 올릴까?\n```a2ui\nroot = Button(Text(\"올림\"), \"primary\", Event(\"push\"))\n```\n-> 올림\n(누름: push)"), encoding="utf-8")
+board.send(_t4, ["Q3"], "올림\n(누름: push)")
+assert "--ui <Q|메모>" in board.report_text("화면", _t4)
+board.BOARD = _t4.parent
+with _cl2.redirect_stderr(_io2.StringIO()), _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "화면", "--ui", "Q3", 'root = Text("올렸습니다 ✓", "h4")'])
+_x = (_t4 / "task.md").read_text(encoding="utf-8")
+assert 'root = Text("올렸습니다 ✓", "h4")' in _x and "Event(\"push\")" not in _x and "-> 올림" in _x and _x.rstrip().endswith("⇒ (화면 바꿈)") is False, _x
+assert next(b for b in board.parse(board.split(_x)[1]) if b.get("id") == "Q3")["entries"][-1]["text"] == "(화면 바꿈)"   # 차례가 사용자에게
+_err = _io2.StringIO()
+with _cl2.redirect_stderr(_err), _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "화면", "--ui", "Q3", '```a2ui\nroot = Card(Foo("a"))\n```'])          # 펜스째 줘도 되고, 틀리면 알림
+assert "모르는 부품 Foo" in _err.getvalue() and _x.count("```a2ui") == (_t4 / "task.md").read_text(encoding="utf-8").count("```a2ui")
+assert (_t4 / "task.md").read_text(encoding="utf-8").count("⇒ (화면 바꿈)") == 1                     # 연달아 바꾸면 기록은 한 줄
+try:
+    with _cl2.redirect_stderr(_io2.StringIO()):
+        board.main(["say", "화면", "--ui", "Q1", 'root = Text("x")']); raise AssertionError("화면 없는 질문이 통과")
+except SystemExit as e:
+    assert "a2ui 화면이 없음" in str(e.code)
+board.BOARD = _real_board
+print("ui ok")

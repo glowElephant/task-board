@@ -310,6 +310,29 @@ def a2ui_check(text):
     return out
 
 
+UI_DONE = "⇒ (화면 바꿈)"
+
+
+def ui_replace(text, item_id, src):
+    """그 질문(메모) 안 마지막 ```a2ui 블록을 새 화면으로 — A2UI updateComponents. 단추 누름에 세션이 글을 쌓지 않고
+    같은 자리 화면을 바꿔 답한다(12-08 #478 사용자 "인터랙션한듯한 ui … 지금은 전혀 안느껴지긴해")."""
+    lines = text.split("\n")
+    fz = fences(lines)
+    if item_id == MEMO:
+        start = next(i for i, l in enumerate(lines) if not fz[i] and HEAD.match(l) and l.lstrip("#").strip() == MEMO)
+        end = next((j for j in range(start + 1, len(lines)) if not fz[j] and HEAD.match(lines[j])), len(lines))
+    else:
+        start, end = _item_range(lines, item_id)
+    opens = [i for i in range(start, end) if lines[i].strip().startswith("```a2ui")]
+    if not opens:
+        raise ValueError(f"{item_id} 에 a2ui 화면이 없음 — 처음 화면은 --ask·--answer·--memo 글에 ```a2ui 로 넣는다")
+    i = opens[-1]
+    j = next(k for k in range(i + 1, end) if lines[k].strip().startswith("```"))
+    m = re.match(r"^\s*```a2ui[ \t]*\n(.*?)\n?```\s*$", src, re.S)
+    lines[i + 1:j] = (m.group(1) if m else src.strip("\n")).split("\n")
+    return "\n".join(lines)
+
+
 def shape(b):
     """질문이 화면에 어떻게 그려지나 — say --ask 가 세션에게 바로 알려 준다(모양을 틀리면 단추가 안 생겨 사용자가 글로 답해야 한다)."""
     cs, fs, out = b.get("choices") or [], b.get("fields") or [], []
@@ -2001,6 +2024,9 @@ def report_text(tid, d, channel=False):
             head = "메모:" if MEMO in info.get("items", []) else "메모(전에 보낸 것 — 아직 ⇒ 답 없음):"
             ans = b["entries"][-1]["text"] if last_me else "\n".join(said[MEMO])
             out.append(f"  {head}\n    -> " + ans.replace("\n", "\n    -> "))
+    if "\n    -> (누름: " in "\n".join(out):   # 세션이 짠 화면의 단추 — 글을 쌓지 말고 그 화면을 바꿔 답한다(A2UI 고리)
+        out.append(f"→ (누름: …) 은 세션이 짠 화면의 단추다 — 결과·다음 단계를 그 화면에: board say {no or tid} --ui <Q|메모> '<새 a2ui>'"
+                   " (같은 자리가 바뀐다, 누른 뒤 화면엔 '보냄' 표시 중). 설명이 꼭 필요할 때만 --answer 를 같이.")
     if meta.get("remote"):
         out.append("→ task.md 를 다시 읽고 질문마다 ⇒ 로 반영(결정된 건 [v])."
                    " 메모는 '## 메모' 칸의 그 말 바로 아래에 ⇒ 로 답한다 — '알려 드릴 것'·채팅에 대신 쓰지 않는다."
@@ -2135,7 +2161,7 @@ def cmd_say(a):
     f, d = resolve(a.task)
     text = f.read_text(encoding="utf-8")
     did, o = [], doc_secs(text)
-    for t in [a.ask, a.memo, a.report, *(x[1] for x in a.answer)]:
+    for t in [a.ask, a.memo, a.report, *(x[1] for x in a.answer), *("```a2ui\n" + re.sub(r"^\s*```a2ui[ \t]*\n|\n?```\s*$", "", x[1]) + "\n```" for x in a.ui)]:
         for msg in a2ui_check(t or ""):
             print(f"알림: 화면(a2ui) — {msg}. 화면엔 그 자리에 오류가 뜬다(board 스킬 '세션이 짜는 화면')", file=sys.stderr)
     if d is not None and unread(d):   # 일하는 중에 사용자가 또 보냄 — 보드가 쉴 때까지 들고 있다(12-08 #478: 그 말 뒤에 엉뚱한 ⇒ 가 붙었다)
@@ -2164,6 +2190,15 @@ def cmd_say(a):
         for qid, ans in a.answer:
             wordy(ans, qid + " 답")
             text = append_lines(text, qid, say_lines(fix_where(ans, "정할 것", o))); did.append(qid + " 답")
+        for qid, src in a.ui:
+            try:
+                text = ui_replace(text, qid, src); did.append(qid + " 화면 바꿈")
+                ls = text.split("\n"); s0, e0 = (_item_range(ls, qid) if qid != MEMO else (0, len(ls)))
+                tail = next((x.strip() for x in reversed(ls[s0:e0]) if x.strip()), "")
+                if qid not in {x[0] for x in a.answer} and tail != UI_DONE:   # 차례를 사용자에게(연달아 바꾸면 한 줄만) — 이 줄이 없으면 그 질문은 계속 '세션 차례'·'보냄' 표시
+                    text = append_lines(text, qid, [UI_DONE])
+            except ValueError as e:
+                sys.exit(str(e))
         for qid in a.decide:
             lines = text.split("\n")
             i, _ = _item_range(lines, qid)
@@ -2328,6 +2363,7 @@ def main(argv=None):
     sy.add_argument("--memo", default="", help="메모 칸 끝(사용자 마지막 메모 아래)에 ⇒ 답")
     sy.add_argument("--answer", nargs=2, action="append", default=[], metavar=("Q", "TEXT"), help="그 질문 끝에 ⇒ 답")
     sy.add_argument("--decide", action="append", default=[], metavar="Q", help="그 질문을 [v] 로")
+    sy.add_argument("--ui", nargs=2, action="append", default=[], metavar=("Q", "A2UI"), help="그 질문(메모) 안 a2ui 화면을 새 것으로 — 단추 누름에 같은 자리로 답")
     sy.add_argument("--ask", default="", help="'정할 것' 끝에 새 질문 덩어리('### [ ] Q2. …' 로 시작)")
     sy.add_argument("--done", action="store_true", help="끝으로 표시(board done 과 같음)")
     sy.add_argument("--pr", action="append", default=[], help="이 작업에 PR 묶기(번호·owner/repo#N·주소) — 보드가 상태를 지켜본다")

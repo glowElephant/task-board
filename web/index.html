@@ -115,13 +115,18 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .a2ui .a-img { max-width: 100%; border-radius: 10px; object-fit: cover; } .a2ui .a-icon { width: 40px; height: 40px; } .a2ui .a-avatar { width: 56px; height: 56px; border-radius: 50%; }
 .a2ui .a-smallFeature { max-height: 120px; } .a2ui .a-mediumFeature { max-height: 220px; } .a2ui .a-largeFeature, .a2ui .a-header { max-height: 360px; width: 100%; }
 .a2ui .a-btn { border-radius: 999px; padding: 6px 16px; } .a2ui .a-btn.a-bl { border-color: transparent; background: none; color: var(--me); }
-.a2ui .a-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; } .a2ui .a-lab { font-size: 12.5px; color: var(--muted); }
+.a2ui .a-field { display: flex; flex-direction: column; gap: 4px; } .a2ui .a-row > .a-field { flex: 1 1 160px; }   /* 칸(Column) 안에선 늘이지 않는다 — 세로로 160px 빈자리가 생겼다 */ .a2ui .a-lab { font-size: 12.5px; color: var(--muted); }
 .a2ui .a-check { display: flex; gap: 6px; align-items: center; } .a2ui .a-slider { display: flex; gap: 8px; align-items: center; } .a2ui .a-slider input { flex: 1; }
 .a2ui .a-choice { display: flex; flex-wrap: wrap; gap: 6px; } .a2ui .a-opt { border-radius: 10px; padding: 6px 12px; } .a2ui .a-chips .a-opt { border-radius: 999px; }
 .a2ui .a-opt.on { background: var(--me-soft); border-color: var(--me); }
 .a2ui .a-tabbar { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; } .a2ui .a-tabbar button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
 .a2ui .a-tabbar button.on { border-bottom-color: var(--me); color: var(--me); }
 .a2ui .a-modal > summary { cursor: pointer; list-style: none; } .a2ui .a-bad, .a-err b { color: #d92d20; font-size: 12.5px; }
+.a2ui.wait .a-btn.on { opacity: 1; background: var(--me); color: #fff; border-color: var(--me); }
+.a2ui .a-wait { font-size: 12.5px; color: var(--muted); margin-top: 8px; } .a2ui .a-wait::before { content: '●'; color: var(--me); margin-right: 6px; animation: a2pulse 1.2s infinite; }
+@keyframes a2pulse { 50% { opacity: .25; } }
+.a2ui.fresh { animation: a2fresh 1.8s ease-out; border-radius: 10px; } @keyframes a2fresh { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--me) 45%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
+.say .txt.act { display: inline-flex; gap: 6px; align-items: baseline; font-size: 13px; } .say .txt.act span { color: var(--muted); }
 .a-err { border: 1px dashed #d92d20; border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
 .md p.nowline { font-size: 16px; font-weight: 600; line-height: 1.45; padding: 10px 14px; border-radius: 12px; border-left: 4px solid var(--wait); background: var(--wait-soft); }
 .md p.nowline.stop { border-left-color: #d92d20; } .md p.nowline.fin { border-left-color: var(--done); background: var(--done-soft); }
@@ -350,11 +355,11 @@ function a2uiParse(src) {
   if (!vars.root) throw new Error('root = … 가 없음');
   return { vars, data };
 }
-function a2uiRender(prog, { onEvent, img, inline }) {
-  const model = {}, watch = []; let nloc = 0;
+function a2uiRender(prog, { onEvent, img, inline, model = {} }) {
+  const watch = [], fresh = !Object.keys(model).length; let nloc = 0;   // model 은 다시 그려도 이어진다(칸에 쓴 값이 2초 새로고침에 안 날아가게)
   const get = p => p.split('/').filter(Boolean).reduce((o, k) => o == null ? undefined : o[k], model);
   const set = (p, v, quiet) => { const ks = p.split('/').filter(Boolean); let o = model; ks.slice(0, -1).forEach(k => { o = o[k] ??= {}; }); o[ks.at(-1)] = v; if (!quiet) watch.forEach(w => w()); };
-  Object.entries(prog.data).forEach(([p, v]) => set(p, v, true));
+  if (fresh) Object.entries(prog.data).forEach(([p, v]) => set(p, v, true));
   const deref = x => { const seen = new Set(); while (x && x.$ref) { if (seen.has(x.$ref)) throw new Error(`${x.$ref} 가 자기를 부름`); seen.add(x.$ref); if (!(x.$ref in prog.vars)) throw new Error(`없는 이름 ${x.$ref}`); x = prog.vars[x.$ref]; } return x; };
   const props = call => { const sig = A2SIG[call.$call] || [], o = { ...call.kw }; call.args.forEach((a, n) => { if (sig[n] && a !== null) o[sig[n]] = a; }); return o; };
   const now = x => { x = deref(x); return x && x.$path ? get(x.$path) : x; };
@@ -369,7 +374,7 @@ function a2uiRender(prog, { onEvent, img, inline }) {
   function act(a, btn) {
     a = deref(a); if (!a || !a.$call) return;
     const p = props(a);
-    if (a.$call === 'openUrl') { const u = txt(p.url); if (/^https?:\/\//.test(u)) window.open(u, '_blank', 'noopener'); return; }
+    if (a.$call === 'openUrl') { const u = txt(p.url); if (/^https?:\/\//.test(u)) h('a', { href: u, target: '_blank', rel: 'noopener' }).click(); return; }   // window.open 은 이 화면의 open(작업 열기)이 덮었다
     if (a.$call !== 'Event') return;
     const ctx = {}; Object.entries(deref(p.context) || {}).forEach(([k, v]) => { ctx[k] = now(v); });
     onEvent({ name: txt(p.name), context: ctx, label: btn.textContent.trim().slice(0, 80), userMessage: p.userMessage == null ? '' : txt(p.userMessage) }, btn);
@@ -420,6 +425,23 @@ function a2uiRender(prog, { onEvent, img, inline }) {
   return h('div', { className: 'a2ui' }, node({ $ref: 'root' }));
 }
 // ==/a2ui==
+const a2Models = new Map(), a2Last = new Map();
+const A2PRESS = /^([\s\S]*?)\n?\(누름: ([^\s)]+)[^\n]*\)\s*$/;
+// A2UI 고리 — 누른 뒤 세션이 아직 안 받았으면 그 화면에 '보냄'(단추 잠금), 세션이 --ui 로 화면을 바꾸면 그 자리가 반짝인다
+function a2Live(card, entries, tid) {
+  const surfs = [...card.querySelectorAll('.a2ui')];
+  if (!surfs.length) return;
+  const last = entries.at(-1), m = last && last.who === 'me' ? A2PRESS.exec(last.text) : null;
+  if (m) {
+    const lab = m[1].trim(), s = surfs.reverse().find(x => [...x.querySelectorAll('.a-btn')].some(b => b.textContent.trim() === lab)) || surfs[0];
+    s.classList.add('wait');
+    s.querySelectorAll('.a-btn').forEach(b => { b.disabled = true; if (b.textContent.trim() === lab) b.classList.add('on'); });
+    s.append(h('div', { className: 'a-wait', textContent: `'${lab || m[2]}' 보냄 — 세션이 받으면 이 화면이 바뀝니다` }));
+  }
+  const key = tid + '|' + card.id, src = surfs.map(x => x.dataset.src).join('\u0000');
+  if (a2Last.has(key) && a2Last.get(key) !== src) card.querySelectorAll('.a2ui').forEach(x => x.classList.add('fresh'));
+  a2Last.set(key, src);
+}
 // a2ui 단추 → 그 질문(밖이면 메모)의 답으로 보낸다. 배달 글에 '(누름: 이름 {맥락})' 이 실려 세션이 무엇을 눌렀는지 안다
 async function a2Send(ev, btn) {
   const item = (btn.closest('.item')?.id || '').replace(/^q-/, '') || '메모';
@@ -472,9 +494,12 @@ function md(text, tid, fold) {
   tpl.content.querySelectorAll('pre > code.language-a2ui').forEach(code => {   // 세션이 짠 화면
     let ui;
     try {
-      ui = a2uiRender(a2uiParse(code.textContent), { onEvent: a2Send, inline: v => DOMPurify.sanitize(marked.parseInline(v)),
+      const key = tid + '|' + code.textContent, model = a2Models.get(key) || {};
+      a2Models.set(key, model);
+      ui = a2uiRender(a2uiParse(code.textContent), { onEvent: a2Send, model, inline: v => DOMPurify.sanitize(marked.parseInline(v)),
         img: u => /^https?:\/\//.test(u) ? u : /^[\w.\/-]+$/.test(u) && !u.startsWith('/') ? `/files/${encodeURIComponent(tid)}/${u}` : '' });
     } catch (e) { ui = h('div', { className: 'a-err' }, h('b', { textContent: '화면을 못 그림 — ' + e.message }), h('pre', { textContent: code.textContent })); }
+    ui.dataset.src = code.textContent;
     code.parentElement.replaceWith(ui);
   });
   box.append(tpl.content);
@@ -631,11 +656,12 @@ async function refreshList(force) {
   const t = tasks.find(t => t.id === cur.id);
   if (t && t.mtime !== cur.mtime) {
     // 쓰는 중인 칸을 갈아엎지 않는다 — 칸을 벗어날 때 다시 그린다. 안 보낸 글은 drafts 로 살아남는다
-    if (document.activeElement && document.activeElement.tagName === 'TEXTAREA') stale = true;
+    const ae = document.activeElement;   // a2ui 칸(input)도 — 쓰는 중에 갈아엎지 않는다
+    if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' && ae.closest('.a2ui'))) stale = true;
     else await open(cur.id, true);
   }
 }
-document.addEventListener('focusout', e => { if (stale && e.target.tagName === 'TEXTAREA' && view === 'task') { stale = false; setTimeout(() => open(cur.id, true), 0); } });
+document.addEventListener('focusout', e => { if (stale && (e.target.tagName === 'TEXTAREA' || e.target.closest?.('.a2ui')) && view === 'task') { stale = false; setTimeout(() => open(cur.id, true), 0); } });
 
 function liveTag(s) {   // 세션이 지금 일하는 중인지
   return !s ? null : h('span', { className: 'live ' + s, textContent: s === 'idle' ? '쉬는 중' : '● 일하는 중' });
@@ -722,8 +748,10 @@ function editor(key, value, tid, placeholder, onSave, onSend) {
 function thread(entries, tid) {
   return h('div', { className: 'thread' }, entries.map(e =>
     h('div', { className: 'say ' + e.who + (e.new ? ' new' : '') }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null),
-      e.who === 'claude' && e.text.includes('\n') && !e.text.includes('```a2ui') ? h('div', { className: 'txt' }, md(e.text.split('\n')[0], tid),
+      e.who === 'claude' && /^(?:⇒?\s*\(화면 바꿈\)\s*)+$/.test(e.text) ? h('div', { className: 'txt act' }, h('span', { textContent: '화면을 바꿈' }))
+      : e.who === 'claude' && e.text.includes('\n') && !e.text.includes('```a2ui') ? h('div', { className: 'txt' }, md(e.text.split('\n')[0], tid),
         h('details', { className: 'more' }, h('summary', { textContent: '자세히' }), md(e.text.split('\n').slice(1).join('\n'), tid)))
+      : e.who === 'me' && A2PRESS.test(e.text) ? h('div', { className: 'txt act' }, h('span', { textContent: '누름' }), h('b', { textContent: A2PRESS.exec(e.text)[1].trim() || A2PRESS.exec(e.text)[2] }))
       : h('div', { className: 'txt' }, md(e.new ? markNew(e.text, [0]) : e.text, tid)))));
 }
 // 객관식 단추 — 하나 고르기는 누르면 바로 보낸다(A2UI Button: 누름 = 세션에 action). 답 칸에 먼저 쓴 말은 'A <말>' 로 같이 간다.
@@ -773,6 +801,7 @@ function itemCard(b, tid) {
   const ch = b.choices && b.choices.length ? choiceRow(b.choices, ed.querySelector('textarea'), b.multi, ed.querySelector('button.primary')) : null;
   if (b.turn === 'done') card.append(h('details', { className: 'reopen' }, h('summary', { textContent: '다시 답하기' }), h('div', { className: 'answer' }, ch, fr, ed)));
   else card.append(h('div', { className: 'answer' }, ch, fr, ed));
+  a2Live(card, b.entries, tid);
   return card;
 }
 
@@ -812,6 +841,7 @@ function renderTask() {
         if (b.entries.length) card.append(thread(b.entries, t.id));
         card.append(h('div', { className: 'answer' }, editor('memo', '', t.id, '세션에게 하고 싶은 말 — 텍스트·이미지',
           text => api('/api/answer', { id: t.id, item: '메모', text }), text => api('/api/answer', { id: t.id, item: '메모', text, send: true }))));
+        a2Live(card, b.entries, t.id);
         out.push(card);
       }
     }
