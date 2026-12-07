@@ -619,10 +619,11 @@ _os2.utime(_t3 / ".sent", ns=(1, 1)); (_t3 / ".seen").write_text("배달함", en
 board.send(_t3, ["Q1"])
 assert "카드 안에 카드는 별로" not in board.report_text("들고있음", _t3)            # 배달된 뒤엔 다시 안 실림
 board.BOARD = _t3.parent
+board.send(_t3, ["메모"], "일하는 중에 한 말")
 _err = _io2.StringIO()
 with _cl2.redirect_stderr(_err), _cl2.redirect_stdout(_io2.StringIO()):
     board.main(["say", "들고있음", "--now", "하는 중"])
-assert "아직 안 받은 [보내기]" in _err.getvalue(), _err.getvalue()
+assert "아직 안 받은 [보내기]" in _err.getvalue() and "메모: 일하는 중에 한 말" in _err.getvalue(), _err.getvalue()   # 묶인 말을 보여 준다
 board.BOARD = _real_board
 (_t3 / "task.md").write_text(board.set_meta((_t3 / "task.md").read_text(encoding="utf-8"), "status", "끝"), encoding="utf-8")
 board.BOARD = _t3.parent

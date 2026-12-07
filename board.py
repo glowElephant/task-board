@@ -2165,7 +2165,14 @@ def cmd_say(a):
         for msg in a2ui_check(t or ""):
             print(f"알림: 화면(a2ui) — {msg}. 화면엔 그 자리에 오류가 뜬다(board 스킬 '세션이 짜는 화면')", file=sys.stderr)
     if d is not None and unread(d):   # 일하는 중에 사용자가 또 보냄 — 보드가 쉴 때까지 들고 있다(12-08 #478: 그 말 뒤에 엉뚱한 ⇒ 가 붙었다)
-        print("알림: 아직 안 받은 [보내기]가 있다 — 이 턴을 끝내면 들어온다. 지금 쓰는 ⇒ 가 그 말의 답처럼 읽히지 않게 확인", file=sys.stderr)
+        try:   # 그 말을 보여 준다 — 세션이 10분 일하는 동안 5개가 묶여 "대답도전혀없네"(12-08 #478). 정식 배달(승인)은 그대로 턴 끝
+            pend = json.loads((d / ".sent").read_text(encoding="utf-8")).get("said", [])
+        except (OSError, ValueError):
+            pend = []
+        said = " / ".join(f"{k}: {t.strip().splitlines()[0][:80]}" for k, t in pend[-5:] if t.strip())
+        print("알림: 아직 안 받은 [보내기]가 있다(턴을 끝내면 정식으로 들어온다)"
+              + (f" — {said}. 일이 길면 지금 --memo·--answer 로 '받음 — 무엇을 끝내고 답함' 부터" if said else "")
+              + ". 지금 쓰는 ⇒ 가 그 말의 답처럼 읽히지 않게 확인", file=sys.stderr)
     try:
         if a.now:
             # 12-07 #474 사용자 "왜 항상 ㄱ 라고 쓰라고 하는지" — 옛 규칙을 실은 채 떠 있는 세션이 아직 'ㄱ' 를 요구한다. 답은 아무 말이나 된다.
