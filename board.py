@@ -1929,7 +1929,8 @@ def report_text(tid, d, channel=False):
         out.append("  (새 작업 — 사용자가 Task Board 에서 이 세션에 맡겼다. 메모의 할 일을 일로 받아 시작한다: 요약 `지금:` 을 고치고,"
                    " 진행·물을 것·결과는 이 문서에, 메모엔 ⇒ 로 '받았다' 한 줄. 끝나면 board done — 둘 다 board say 한 번으로 된다)")
     for b in blocks:
-        if b["type"] == "item" and b["turn"] == "claude":
+        # 결정([v])된 질문에 사용자가 덧붙여 보낸 말도 싣는다 — 12-07 #478 Q1 [v] 뒤 '영상분석은했어?' 가 빈 배달로 갔다
+        if b["type"] == "item" and (b["turn"] == "claude" or b["id"] in info.get("items", []) and b["entries"] and b["entries"][-1]["who"] == "me"):
             ans = b["entries"][-1]["text"]
             out.append(f"  {b['id']}. {b['title']}\n    -> " + ans.replace("\n", "\n    -> ") + picked(b, ans))
         if b["type"] == "memo" and b["entries"] and b["entries"][-1]["who"] == "me":
@@ -2032,7 +2033,7 @@ def set_now(text, line):
 def say_lines(t):
     """세션 말 → `⇒ 첫 줄` + 빈 줄 없이 이어지는 줄(화면이 한 말로 읽는다)."""
     ls = [l for l in t.strip().split("\n") if l.strip()]
-    return ["⇒ " + ls[0]] + ls[1:] if ls else []
+    return ["⇒ " + re.sub(r"^(?:⇒\s*)+", "", ls[0])] + ls[1:] if ls else []   # 세션이 '⇒ …' 로 넘겨도 하나만(12-07 '⇒ ⇒')
 
 
 # 12-07 #472: 메모 답이 "(아래 '알려 드릴 것')" 이라 쓰는데 메모는 화면 맨 아래라 실은 위다(문서 44곳). 세션이 기억하지 않아도

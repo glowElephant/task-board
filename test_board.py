@@ -565,3 +565,14 @@ assert "글로만 답" in _out.getvalue() and "단추 A·B 추천 A" in _out.get
 assert _err.getvalue().count("알림: Q9") == 1 and "Q10" not in _err.getvalue(), _err.getvalue()
 board.BOARD = _real_board
 print("parts ok")
+
+# 결정된 질문에 덧붙인 말도 배달(12-07 #478) · '⇒' 를 붙여 넘겨도 하나만
+assert board.say_lines("⇒ ⇒ 답") == ["⇒ 답"] and board.say_lines("답\n둘째") == ["⇒ 답", "둘째"]
+_t2 = _pl2.Path(_tf2.mkdtemp()) / "결정뒤"; _t2.mkdir()
+(_t2 / "task.md").write_text(DOC.replace("### [v] Q3. 끝난 것\n-> ㅇㅋ", "### [v] Q3. 끝난 것\n-> ㅇㅋ\n⇒ 반영\n-> 그런데 이건?"), encoding="utf-8")
+board.send(_t2, ["Q3"])
+_r = board.report_text("결정뒤", _t2)
+assert "Q3. 끝난 것" in _r and "그런데 이건?" in _r, _r
+board.send(_t2, ["Q1"])
+assert "그런데 이건?" not in board.report_text("결정뒤", _t2)                      # 안 보낸 옛 결정 질문은 안 실림
+print("decided-followup ok")
