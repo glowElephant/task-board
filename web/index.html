@@ -75,6 +75,7 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .trow.on { background: var(--me-soft); border-color: color-mix(in srgb, var(--me) 40%, var(--line)); }
 .trow .top { display: flex; gap: 8px; align-items: flex-start; }
 .trow .tt { flex: 1; font-weight: 600; font-size: 14px; line-height: 1.4; }
+.no { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; margin-right: 5px; }
 .trow .asks { margin: 0; padding: 0 0 0 16px; list-style: none; display: grid; gap: 1px; }
 .trow .asks li { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trow .asks li.more { color: var(--muted); }
@@ -82,6 +83,9 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .trow .asks li { cursor: pointer; } .trow .asks li:hover { text-decoration: underline; }
 .live { font-size: 11.5px; font-weight: 600; color: var(--done); white-space: nowrap; } .live.idle { color: var(--muted); font-weight: 400; }
 .nowline { margin-top: 6px; font-size: 14px; } .nowline b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+.prline { margin-top: 6px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .prline b { color: var(--muted); font-weight: 600; }
+.prchip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; }
+.prchip.bad, .trow .prbad { color: #d92d20; border-color: #d92d20; } .trow .prbad { font-size: 12px; padding-left: 16px; }
 .item.flash { box-shadow: 0 0 0 3px var(--me); }
 /* 객관식 단추 — 질문 설명의 A·B·C(서버 choices()). 누르면 답 칸에 글자가 들어가고 [보내기]로 보낸다 */
 .choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
@@ -93,6 +97,14 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); flex: none; margin-top: 6px; }
 .dot.me { background: var(--me); }
 .dot.txt { background: transparent; border: 1.5px solid var(--wait); }
+/* 읽음 표시(11-23) — 열어 본 뒤 세션이 바꾼 것. 파랑(링크색)은 '내 차례' 주황과 다른 뜻 */
+.newtag { display: inline-block; background: var(--link); color: var(--bg); border-radius: 4px; font-size: 11px; font-weight: 700;
+  line-height: 1.5; padding: 0 5px; margin-right: 5px; vertical-align: 1px; letter-spacing: .02em; }
+.trow .chg { font-size: 12px; color: var(--link); padding-left: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .endtag { font-size: 11px; color: var(--done); font-weight: 600; flex: none; margin-top: 2px; }
+.grp-head .newn { color: var(--link); font-size: 12px; font-weight: 700; }
+.item.new { border-color: var(--link); }
+.say.new .txt { box-shadow: inset 3px 0 0 var(--link); }
 .count { background: var(--me); color: #fff; border-radius: 9px; font-size: 12px; padding: 0 7px; font-weight: 700;
   font-variant-numeric: tabular-nums; flex: none; }
 .side-foot { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 14px; margin-top: auto; }
@@ -122,7 +134,7 @@ select:focus, input[type=text]:focus { border-color: var(--focus); outline: none
   .trow { padding: 10px; }
   textarea, select, input[type=text] { font-size: 16px; }
   .item > .head, .item .body, .thread, .answer { padding-left: 12px; padding-right: 12px; }
-  .say { grid-template-columns: 40px 1fr; }
+  .say { grid-template-columns: 40px minmax(0, 1fr); }
   .mermaid svg { max-width: none !important; }   /* 폰에선 그림을 줄이지 않고 옆으로 밀어 본다 */
 }
 
@@ -157,11 +169,11 @@ h1 { font-size: 22px; line-height: 1.35; margin: 4px 0 6px; text-wrap: balance; 
 .item .qid { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .item .qt { font-weight: 650; flex: 1; }
 .item .body { padding: 4px 16px 0; }
-.thread { display: grid; gap: 8px; padding: 8px 16px 0; }
-.say { display: grid; grid-template-columns: 48px 1fr; gap: 8px; }
+.thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 16px 0; }
+.say { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; }   /* minmax(0,…): 넓은 표·코드 하나가 칸을 카드 밖으로 밀지 않게(11-24 넘침) */
 .say .at { display: block; font-size: 11px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.3; margin-top: 2px; }
 .say .who { font-size: 12px; font-weight: 700; color: var(--muted); padding-top: 3px; }
-.say .txt { border-radius: 8px; padding: 6px 10px; background: var(--sunk); }
+.say .txt { border-radius: 8px; padding: 6px 10px; background: var(--sunk); min-width: 0; overflow-wrap: anywhere; }
 .say.me .txt { background: var(--mine-bubble); }
 .say.me .who { color: var(--link); }
 .say .txt p { margin: 0 0 4px; } .say .txt p:last-child { margin: 0; }
@@ -259,6 +271,14 @@ function md(text, tid) {
   });
   return box;
 }
+// 새로 생긴 줄 앞에 '새' 딱지 — 목록 기호·제목 기호 뒤에 넣는다. 표 구분 줄(|---|)은 건드리면 표가 깨진다
+function markNew(text, idx) {
+  if (!idx || !idx.length) return text;
+  const ls = (text || '').split('\n');
+  for (const i of idx) if (ls[i] !== undefined && !/^\s*\|?\s*:?-{3,}/.test(ls[i]))
+    ls[i] = ls[i].replace(/^(\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|#{1,6}\s+|>\s*|\|\s*)?)/, m => m + '<span class="newtag">새</span>');
+  return ls.join('\n');
+}
 function drawMermaid() { const n = [...document.querySelectorAll('.mermaid:not([data-processed])')]; if (n.length) mermaid.run({ nodes: n }).catch(() => {}); }
 
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -266,34 +286,53 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? 
 let folded = store.get('board.folded', {});   // 세션별로 사용자가 접고 편 것 — 없으면 내 차례가 있으면 펼침
 
 function groups() {
-  const open = tasks.filter(t => t.status !== '끝'), by = new Map();
+  const open = tasks.filter(t => t.status !== '끝' || t.news), by = new Map();   // 끝났어도 안 읽었으면 남긴다(11-23 사용자)
   for (const t of open) {
-    const key = t.kind === 'txt' ? 'txt' : (t.session || '세션 미상');
-    if (!by.has(key)) by.set(key, { key, name: key === 'txt' ? 'txt 문서 (옛 형식)' : shortSession(t.session || '세션 미상'), ref: (key.match(/\[([0-9a-f]+)\]$/) || [])[1] || '', items: [] });
+    // 세션은 sid 로 묶는다 — [＋ 새 작업]으로 만든 문서는 세션 이름에 [ref] 가 없어서, 이름으로 묶으면 한 세션이 둘로 갈렸다(11-25 'mac'·'ci/cd' 두 개씩)
+    const key = t.kind === 'txt' ? 'txt' : (t.sid || t.session || '세션 미상');
+    if (!by.has(key)) by.set(key, { key, name: key === 'txt' ? 'txt 문서 (옛 형식)' : shortSession(t.session || '세션 미상'), session: t.session || '', items: [] });
     by.get(key).items.push(t);
   }
   const gs = [...by.values()];
   for (const g of gs) {
+    g.session = (g.items.find(t => /\[[0-9a-f]+\]$/.test(t.session || '')) || g.items[0]).session || g.session;   // 머리 풍선엔 [ref] 붙은 이름
     g.items.sort((a, b) => b.mine - a.mine || b.mtime - a.mtime);
     g.mine = g.items.reduce((n, t) => n + t.mine, 0);
+    g.fresh = g.items.filter(t => t.news).length;
     g.last = Math.max(...g.items.map(t => t.mtime));
   }
   return gs.sort((a, b) => (a.key === 'txt') - (b.key === 'txt') || b.mine - a.mine || b.last - a.last);
 }
 // 예약 시각(`지금:` 줄에서 서버가 찾은 아직 안 온 시각) — 11-18 03:00
 const hm = ts => { const d = new Date(ts * 1000), z = n => String(n).padStart(2, '0'); return `${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+// 작업에 묶인 PR(12-07 사용자 #452) — 보드 서버가 2분마다 상태를 보고, 바뀌면 세션에 알린다
+const prTxt = p => [p.state === 'MERGED' ? '머지됨' : p.state === 'CLOSED' ? '닫힘' : p.state ? '열림' : '확인 중',
+  p.conflict ? '⚠ 충돌' : null, (p.fail || []).length ? '⚠ 실패 ' + p.fail.join(',') : null,
+  p.state === 'OPEN' && (p.run || []).length ? '검사 중' : null,
+  p.review === 'ok' ? '리뷰 통과' : p.review === 'fail' ? '⚠ 리뷰 수정 요청' : null].filter(Boolean).join(' · ');
+const prBad = p => p.state === 'OPEN' && !!(p.conflict || (p.fail || []).length || p.review === 'fail');
+const prNo = p => '#' + p.key.split('#').pop();
+const prLine = t => (t.prs || []).length ? h('div', { className: 'prline' }, h('b', { textContent: 'PR' }),
+  ...t.prs.map(p => h('a', { href: p.url || '#', target: '_blank', rel: 'noopener', className: 'prchip' + (prBad(p) ? ' bad' : ''),
+    title: (p.title || p.key) + (p.note ? `\n마지막 알림 ${p.note.at}: ${p.note.ev.join(' · ')}${p.note.sent ? '' : ' (아직 못 넣음 — 세션이 꺼졌거나 일하는 중)'}` : ''),
+    textContent: prNo(p) + ' ' + prTxt(p) }))) : null;
+// 작업 번호 — 보드 전체에 하나(11-25 사용자). 세션에게 '#327 봐 줘' 처럼 말한다
+const noTag = t => t.no ? h('span', { className: 'no', textContent: '#' + t.no }) : null;
 function taskRow(t) {
   const on = (view === 'task' || view === 'raw') && cur && cur.id === t.id;
   const asks = (t.asks || []).slice(0, 3);
   const more = (t.asks || []).length - asks.length;
   const b = h('button', { type: 'button', className: 'trow' + (on ? ' on' : ''), title: t.brief ? t.title + '\n\n' + t.brief : t.title },
     h('div', { className: 'top' }, h('span', { className: 'dot ' + (t.kind === 'txt' ? 'txt' : t.mine ? 'me' : '') }),
-      h('span', { className: 'tt', textContent: t.title }), t.bell ? h('span', { title: '끝나면 슬랙으로 알림', textContent: '🔔' }) : null,
+      h('span', { className: 'tt' }, noTag(t), t.news ? h('span', { className: 'newtag', textContent: '새' }) : null, t.title),
+      t.status === '끝' ? h('span', { className: 'endtag', textContent: '끝' }) : null, t.bell ? h('span', { title: '끝나면 슬랙으로 알림', textContent: '🔔' }) : null,
       t.mine ? h('span', { className: 'count', textContent: t.stuck ? '!' : t.mine }) : null),
-    t.now ? h('div', { className: 'now', textContent: '지금: ' + t.now }) : null,
+    t.news ? h('div', { className: 'chg', textContent: '새로: ' + t.news.labels.join(' · ') }) : null,
+    t.now && t.status !== '끝' ? h('div', { className: 'now', textContent: '지금: ' + t.now }) : null,
+    (t.prs || []).some(prBad) ? h('div', { className: 'prbad', textContent: t.prs.filter(prBad).map(p => 'PR ' + prNo(p) + ' ' + prTxt(p)).join(' / ') }) : null,
     asks.length ? h('ul', { className: 'asks' }, asks.map(q => h('li', { textContent: q, title: q + ' — 누르면 이 질문으로', onclick: e => { e.stopPropagation(); go(t.id, q.split('.')[0]); } })),
       more > 0 ? h('li', { className: 'more', textContent: `외 ${more}개` }) : null) : null,
-    h('div', { className: 'when', textContent: when(t.mtime) + (t.unread && !t.listening ? ' · ⚠ 보냈는데 세션이 안 듣는 중' : t.stuck ? ' · ⚠ 세션이 멈춰 있음 — 지금 줄에 내 할 일이 있는지 확인' : t.mine ? '' : t.waiting ? ' · 세션이 반영 중' : t.until ? ` · 예약 ${hm(t.until)} 기다림` : ' · 내 차례 없음') }));
+    h('div', { className: 'when', textContent: when(t.mtime) + (t.unread && !t.listening ? ' · ⚠ 보냈는데 세션이 안 듣는 중' : t.held ? ' · 세션이 다른 일 하는 중 — 끝나면 바로 들어감' : t.idle ? ` · 멈춤 — ${t.idle}일째 아무도 손 안 댐` : t.stuck ? ' · ⚠ 세션이 멈춰 있음 — 지금 줄에 내 할 일이 있는지 확인' : t.mine ? '' : t.waiting ? ' · 세션이 반영 중' : t.until ? ` · 예약 ${hm(t.until)} 기다림` : ' · 내 차례 없음') }));
   b.onclick = () => go(t.id, t.mine && asks.length ? asks[0].split('.')[0] : null);   // 내 차례면 그 질문으로 바로
   return b;
 }
@@ -310,7 +349,7 @@ function renderHits(box) {
     h('div', { className: 'grp-body' }, rows.map(([x, t]) => {
       const on = view === 'task' && cur && cur.id === t.id, done = t.status === '끝';
       const b = h('button', { type: 'button', className: 'trow' + (on ? ' on' : ''), title: t.title },
-        h('div', { className: 'top' }, h('span', { className: 'dot' + (t.mine && !done ? ' me' : '') }), h('span', { className: 'tt' }, hl(t.title)),
+        h('div', { className: 'top' }, h('span', { className: 'dot' + (t.mine && !done ? ' me' : '') }), h('span', { className: 'tt' }, noTag(t), hl(t.title)),
           h('span', { className: 'st' + (done ? '' : ' open'), textContent: done ? '끝' : '진행 중' })),
         x.snippet ? h('div', { className: 'snip' }, hl(x.snippet)) : null,
         h('div', { className: 'when', textContent: when(t.mtime) + ' · ' + shortSession(t.session) }));
@@ -327,23 +366,30 @@ async function runSearch() {
 }
 let qTimer;
 $('#q').addEventListener('input', e => { query = e.target.value; hits = null; clearTimeout(qTimer); qTimer = setTimeout(runSearch, 200); if (!query.trim()) runSearch(); });
-$('#q').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = query = ''; runSearch(); } });
+$('#q').addEventListener('keydown', async e => {
+  if (e.key === 'Escape') { e.target.value = query = ''; runSearch(); }
+  if (e.key === 'Enter' && query.trim()) {   // 번호(327·#327)를 넣고 Enter → 그 작업. 낱말이면 맨 위 결과
+    clearTimeout(qTimer); if (hits === null) await runSearch();
+    if (hits && hits.length) go(hits[0].id);
+  }
+});
 
 function renderTabs() {
   const box = $('#groups'); box.replaceChildren();
   if (query.trim()) renderHits(box);
   else for (const g of groups()) {
-    const isOpen = folded[g.key] === undefined ? g.mine > 0 : !folded[g.key];
-    const head = h('button', { type: 'button', className: 'grp-head', ariaExpanded: String(isOpen), title: g.key },
+    const isOpen = folded[g.key] === undefined ? g.mine > 0 || g.fresh > 0 || g.items.some(t => cur && t.id === cur.id) : !folded[g.key];   // 보고 있는 작업의 묶음은 읽은 뒤에도 안 접는다
+    const head = h('button', { type: 'button', className: 'grp-head', ariaExpanded: String(isOpen), title: g.session },
       h('span', { className: 'chev', textContent: '▸' }), h('span', { className: 'name', textContent: g.name }),
       liveTag(g.items.map(t => t.live).find(Boolean)),
       h('span', { className: 'n', textContent: g.items.length > 1 ? `작업 ${g.items.length}` : '' }),
+      g.fresh ? h('span', { className: 'newn', textContent: `새 ${g.fresh}` }) : null,
       g.mine ? h('span', { className: 'count', textContent: g.mine }) : null);
     head.setAttribute('aria-expanded', String(isOpen));
     head.onclick = () => { folded[g.key] = isOpen; store.set('board.folded', folded); renderTabs(); };
     box.append(h('section', { className: 'grp' }, head, h('div', { className: 'grp-body' }, g.items.map(taskRow))));
   }
-  const done = tasks.filter(t => t.status === '끝').length;
+  const done = tasks.filter(t => t.status === '끝' && !t.news).length;
   $('#doneBtn').textContent = `끝난 작업 ${done}`;
   const mine = tasks.filter(t => t.status !== '끝').reduce((n, t) => n + t.mine, 0);
   $('#total').replaceChildren(...(mine ? [h('span', { className: 'count', textContent: mine })] : []));
@@ -356,7 +402,8 @@ function sorted() { return groups().flatMap(g => g.items); }
 
 // 2초마다 목록을 통째로 다시 그리면 누르는 사이에 단추가 바뀌어 클릭이 사라졌다(11-12 사용자 "아무것도 클릭 안 될 때").
 // 그래서 바뀐 게 있을 때만, 마우스·손가락을 누르고 있지 않을 때만 다시 그린다.
-let pressing = false, lastJson = '';
+let pressing = false, lastJson = '', lastInput = 0;
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, () => { lastInput = Date.now(); }, { capture: true, passive: true });
 addEventListener('pointerdown', () => { pressing = true; }, true);
 addEventListener('pointerup', () => { pressing = false; }, true);
 addEventListener('pointercancel', () => { pressing = false; }, true);
@@ -392,6 +439,10 @@ async function open(id, keepScroll, jump) {
   if (!keepScroll) scrollTo(0, 0);
   const q = jump && document.getElementById('q-' + jump);
   if (q) { q.scrollIntoView({ block: 'start' }); q.classList.add('flash'); setTimeout(() => q.classList.remove('flash'), 1500); }
+  else if (!keepScroll && cur.news && !cur.news.now) { const n = $('#page .newtag'); if (n) n.scrollIntoView({ block: 'center' }); }   // 바뀐 곳으로
+  // 읽음: 직접 연 것은 바로, 열어 둔 채 바뀐 것은 보고 있을 때만(창에 초점 + 1분 안에 손댐) — 자리를 비운 사이 바뀐 것은 '새'로 남는다
+  if (cur.news && document.visibilityState === 'visible' && (!keepScroll || (document.hasFocus() && Date.now() - lastInput < 60000)))
+    api('/api/read', { id }).then(() => refreshList(true)).catch(() => {});
 }
 
 function saveRow(onSave, onSend, hint, msg) {
@@ -457,7 +508,8 @@ function editor(key, value, tid, placeholder, onSave, onSend) {
 
 function thread(entries, tid) {
   return h('div', { className: 'thread' }, entries.map(e =>
-    h('div', { className: 'say ' + e.who }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null), h('div', { className: 'txt' }, md(e.text, tid)))));
+    h('div', { className: 'say ' + e.who + (e.new ? ' new' : '') }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null),
+      h('div', { className: 'txt' }, md(e.new ? markNew(e.text, [0]) : e.text, tid)))));
 }
 // 고르면 답 칸 맨 앞 글자(A·B…)만 바꾸고 뒤에 쓴 말은 둔다 — "B 고칠 곳 적어 주세요" 같은 건 이어서 쓰고 [보내기]
 function choiceRow(cs, ta) {
@@ -474,8 +526,8 @@ function choiceRow(cs, ta) {
 }
 function itemCard(b, tid) {
   const label = { me: '내 차례', claude: '세션 차례', done: '결정' }[b.turn];
-  const card = h('section', { className: 'item ' + b.turn, id: 'q-' + b.id },
-    h('div', { className: 'head' }, h('span', { className: 'qid', textContent: b.id }), h('span', { className: 'qt', textContent: b.title }),
+  const card = h('section', { className: 'item ' + b.turn + (b.new ? ' new' : ''), id: 'q-' + b.id },
+    h('div', { className: 'head' }, h('span', { className: 'qid', textContent: b.id }), h('span', { className: 'qt' }, b.new ? h('span', { className: 'newtag', textContent: '새' }) : null, b.title),
       h('span', { className: 'pill ' + b.turn, textContent: label })));
   if (b.desc) card.append(h('div', { className: 'body' }, md(b.desc, tid)));
   if (b.entries.length) card.append(thread(b.entries, tid));
@@ -492,11 +544,12 @@ function renderTask() {
   const t = cur, main = $('#page');
   const doneNow = t.status === '끝';
   const head = h('div', { className: 'top' },
-    h('div', {}, backBtn(), h('h1', { textContent: t.title }),
+    h('div', {}, backBtn(), h('h1', {}, noTag(t), t.title),
       h('div', { className: 'meta' },
-        h('span', { className: 'pill ' + (doneNow ? 'done' : t.mine ? 'me' : 'claude'), textContent: doneNow ? '끝' : t.stuck ? '확인 필요 — 세션 멈춤' : t.mine ? `내 차례 ${t.mine}` : t.until ? `예약 ${hm(t.until)}` : t.kind === 'txt' ? 'txt 문서' : '세션 차례' }),
+        h('span', { className: 'pill ' + (doneNow ? 'done' : t.mine ? 'me' : 'claude'), textContent: doneNow ? '끝' : t.idle && !t.mine ? `멈춤 ${t.idle}일` : t.stuck ? '확인 필요 — 세션 멈춤' : t.mine ? `내 차례 ${t.mine}` : t.until ? `예약 ${hm(t.until)}` : t.kind === 'txt' ? 'txt 문서' : '세션 차례' }),
         h('span', { textContent: t.session }), liveTag(t.live), h('span', { textContent: when(t.mtime) + ' 갱신' })),
-      t.now && !doneNow ? h('div', { className: 'nowline' }, h('b', { textContent: '지금' }), t.now) : null),
+      t.now && !doneNow ? h('div', { className: 'nowline' }, t.news && t.news.now ? h('span', { className: 'newtag', textContent: '새' }) : null, h('b', { textContent: '지금' }), t.now) : null,
+      prLine(t)),
     h('div', { className: 'actions' }, ...(t.kind === 'task' ? [
       doneNow ? null : h('button', { type: 'button', className: 'bell' + (t.bell ? ' on' : ''), textContent: t.bell ? '🔔 끝나면 알림 켜짐' : '🔔 끝나면 알림',
         title: t.bell ? '누르면 끕니다' : '이 작업이 끝으로 바뀌면 슬랙 DM 으로 한 번 알립니다',
@@ -514,10 +567,11 @@ function renderTask() {
     out.push(rawEditor(t));
   } else {
     for (const b of t.blocks) {
-      if (b.type === 'md') out.push(md(b.text, t.id));
+      if (b.type === 'md') out.push(md(markNew(b.text, b.new), t.id));
       else if (b.type === 'item') out.push(itemCard(b, t.id));
       else if (b.type === 'memo') {
-        const card = h('section', { className: 'item', id: 'q-메모' }, h('div', { className: 'head' }, h('span', { className: 'qt', textContent: '질문과 상관없는 말 · 이미지' })));
+        const card = h('section', { className: 'item', id: 'q-메모' }, h('div', { className: 'head' }, h('span', { className: 'qt', textContent: '질문과 상관없는 말 · 이미지' }),
+          memoUnanswered(t, b) ? h('span', { className: 'pill claude', title: '세션이 이 메모를 읽고 문서를 고쳤는데 메모 아래에 ⇒ 답이 없습니다', textContent: '세션 답 없음' }) : null));
         if (b.desc) card.append(h('div', { className: 'body' }, md(b.desc, t.id)));
         if (b.entries.length) card.append(thread(b.entries, t.id));
         card.append(h('div', { className: 'answer' }, editor('memo', '', t.id, '세션에게 하고 싶은 말 — 텍스트·이미지',
@@ -528,6 +582,14 @@ function renderTask() {
   }
   main.replaceChildren(...out);
   drawMermaid();
+}
+
+// 메모 마지막 말이 내 것인데 세션이 그 뒤에 다른 데 ⇒ 를 달았거나(읽고 넘어감) 읽은 뒤 문서를 고쳤으면 — '알려 드릴 것'에 답한 세션(11-24)
+function memoUnanswered(t, b) {
+  const last = b.entries[b.entries.length - 1];
+  if (!last || last.who !== 'me' || !last.at || t.unread) return false;
+  const later = t.blocks.some(x => (x.entries || []).some(e => e.who === 'claude' && e.at > last.at));
+  return later || t.mtime * 1000 - Date.parse(last.at.replace(' ', 'T')) > 120000;
 }
 
 function rawEditor(t) {
@@ -547,10 +609,10 @@ function renderRaw() {
 
 function renderDone() {
   view = 'done'; renderTabs(); show('task');
-  const done = tasks.filter(t => t.status === '끝').sort((a, b) => b.mtime - a.mtime);
+  const done = tasks.filter(t => t.status === '끝' && !t.news).sort((a, b) => b.mtime - a.mtime);
   $('#page').replaceChildren(backBtn(), h('h1', { textContent: '끝난 작업' }),
     done.length ? h('div', { className: 'list' }, done.map(t => h('button', { type: 'button', onclick: () => go(t.id) },
-      h('span', { className: 'when', textContent: when(t.mtime) }), h('span', { textContent: t.title }), h('span', { className: 'who', textContent: shortSession(t.session) }))))
+      h('span', { className: 'when', textContent: when(t.mtime) }), h('span', {}, noTag(t), t.title), h('span', { className: 'who', textContent: shortSession(t.session) }))))
       : h('p', { className: 'empty', textContent: '아직 없습니다.' }));
 }
 $('#doneBtn').onclick = renderDone;

@@ -6,7 +6,9 @@ import pathlib
 import shutil
 
 root = pathlib.Path(__file__).resolve().parent.parent
-print((root / "claude-rule.md").read_text(encoding="utf-8").strip())
+md = pathlib.Path.home() / ".claude" / "CLAUDE.md"
+if "<!-- board:begin" not in (md.read_text(encoding="utf-8") if md.is_file() else ""):   # install.sh 가 이미 넣었으면 두 번 싣지 않는다(12-07, 시작·컴팩트마다 3.5 KB)
+    print((root / "claude-rule.md").read_text(encoding="utf-8").strip())
 cfg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "board" / "env"
 lines = cfg.read_text(encoding="utf-8").splitlines() if cfg.is_file() else []
 if not shutil.which("board") or not lines:

@@ -2,6 +2,7 @@
 import json
 
 import board
+board.PR_REPO = "o/r"   # 번호만 적은 PR 의 저장소(설정 BOARD_PR_REPO)
 
 DOC = """---
 title: 시험
@@ -80,6 +81,33 @@ board._chans["m1"] = {"pid": 11, "q": q}
 board.deliver()
 board.deliver()
 assert q.qsize() == 1 and "-> 응" in q.get()["params"]["content"] and not board.unread(board.BOARD / "t")
+# 세션이 일하는 중(busy·waiting)이면 들고 있다가 쉬는(idle·shell) 순간 넣는다 — 차례 도중에 넣으면 'NOT from your user' 가 붙는다(12-07 #457)
+_cs, _st = board.claude_session, {"status": "busy"}
+board.claude_session = lambda pid: dict(_st)
+import os as _os; _os.utime(board.BOARD / "t" / ".seen", (1, 1))   # 바로 앞 읽음과 같은 시각 틱에 보내면 새 말로 안 잡힌다(시험에서만)
+board.send(board.BOARD / "t", ["Q1"])
+for s in ("busy", "waiting"):
+    _st["status"] = s; board.deliver()
+    assert q.qsize() == 0 and board.unread(board.BOARD / "t") and board.summary("t")["held"], s
+_st.update(status="shell", statusUpdatedAt=_t.time() * 1000); board.deliver()   # 넣기 바로 전에 바뀐 상태
+assert q.qsize() == 1 and not board.unread(board.BOARD / "t") and not board.summary("t")["held"]
+q.get()
+# 넣은 뒤 그 세션 상태가 한 번도 안 바뀌었으면(아직 안 집음) 쉬는 중이어도 기다린다 — 같은 회차에 둘을 따로 넣으면 둘째가 첫째 차례에 낀다(12-07 #459)
+_os.utime(board.BOARD / "t" / ".seen", (1, 1)); board.send(board.BOARD / "t", ["Q1"])
+board.deliver()
+assert q.qsize() == 0 and board.unread(board.BOARD / "t") and board.summary("t")["held"]
+_st.update(status="idle", statusUpdatedAt=_t.time() * 1000 + 1); board.deliver()
+assert q.qsize() == 1 and not board.unread(board.BOARD / "t")
+q.get()
+# 한 세션에 갈 것이 여럿이면 한 덩어리로(작업 이름은 쉼표로)
+(board.BOARD / "t2").mkdir()
+(board.BOARD / "t2" / "task.md").write_text("---\ntitle: 둘째 작업\nsession: 가\nsid: s1\n---\n## 정할 것\n### [ ] Q1. 이것도?\n-> A\n")
+_os.utime(board.BOARD / "t" / ".seen", (1, 1)); board.send(board.BOARD / "t", ["Q1"]); board.send(board.BOARD / "t2", ["Q1"])
+_st["statusUpdatedAt"] = _t.time() * 1000 + 1; board.deliver()
+_m = q.get()["params"]
+assert q.qsize() == 0 and set(_m["meta"]["task"].split(",")) == {"t", "t2"} and "-> 응" in _m["content"] and "-> A" in _m["content"], _m
+assert not board.unread(board.BOARD / "t") and not board.unread(board.BOARD / "t2")
+board.claude_session = _cs
 # 받은 시각: 서버 시작 때 처음 보는 옛 문서의 말은 '' (모름), 그 뒤 새로 생긴 말만 문서 수정 시각. 같은 글 두 번도 따로
 _sd = _p.Path(tempfile.mkdtemp())
 _b = blocks(DOC)
@@ -153,6 +181,16 @@ assert (board.BOARD / _tid / "img" / "x.png").is_file() and (board.BOARD / _tid 
 _memo = [b for b in board.parse(_b) if b["type"] == "memo"][0]
 assert _memo["entries"] == [{"who": "me", "text": "어제 밤 로그 확인\n![](img/x.png)"}]
 assert "새 작업" in board.report_text(_tid, board.BOARD / _tid)
+# 배달 글: 메모는 그 말 아래 ⇒ 로(11-24 '알려 드릴 것'에 답한 세션들), 이번에 안 보낸 메모라도 답이 없으면 다시 실어 보낸다
+assert "board say " in (_rt := board.report_text(_tid, board.BOARD / _tid)) and "메모 답은 --memo(그 메모 아래)" in _rt
+_sent = board.BOARD / _tid / ".sent"; _keep = _sent.read_text(); _sent.write_text(json.dumps({"at": "x", "items": ["Q1"]}))
+assert "메모(전에 보낸 것 — 아직 ⇒ 답 없음):\n    -> 어제 밤 로그 확인" in board.report_text(_tid, board.BOARD / _tid); _sent.write_text(_keep)
+_doc = (board.BOARD / _tid / "task.md").read_text()                       # 'A' 만 온 답엔 고른 선택지, ⛔ 지금 줄도 같이(12-07 #474)
+(board.BOARD / _tid / "task.md").write_text(_doc.replace("## 정할 것", "## 정할 것\n### [ ] Q1. 열까?\nA 연다(추천) · B 안 연다\n-> A\n\n### [ ] Q2. 할까?\nA 한다(추천) · B 만다\n-> ㅇㅋ", 1)
+                                             .replace("## 요약\n", "## 요약\n지금: ⛔ 막힘: 환경 x 만들기\n", 1))
+_rt = board.report_text(_tid, board.BOARD / _tid)
+assert "(고른 것 A: 연다(추천))" in _rt and "(고른 것 A: 한다(추천))" in _rt and "지금 줄: ⛔ 막힘: 환경 x 만들기" in _rt, _rt
+(board.BOARD / _tid / "task.md").write_text(_doc)
 assert board.slug("로그 봐 줘: 어제 밤") == "로그-봐-줘-어제-밤-2"
 try:
     board.assign("없는", "제목", "할 일"); raise AssertionError("없는 세션에 맡김")
@@ -231,3 +269,276 @@ assert _c("A **파일 보내기**: 폰으로\nB **다른 곳에 쓰기**: 보고
 assert _c("플랜 A 로 가면 됩니다") == [] and _c("A 하나뿐") == [] and _c("B 먼저 · C 다음") == []
 assert [c["key"] for c in board.choices("**A 거부**(추천). 설명\n· B 앱 고침 — 설명\n· C 실행 파일")] == ["A", "B", "C"]
 print("choices ok")
+
+# 다른 PC 문: 토큰이 맞는 /mcp·/remote/ 만, 자기 문서(remote: <이름>)만, 다른 PC 연결엔 이 PC 문서가 안 간다
+import hashlib as _hl
+board.REMOTES = _p.Path(tempfile.mkdtemp()) / "remotes.json"
+board.REMOTES.write_text(json.dumps({_hl.sha256(b"tok").hexdigest(): {"name": "mac"}}))
+def _rh(path, method="GET", token="tok"):
+    h, out = _h(False, method=method)
+    h.server = type("S", (), {"remote": True})()
+    if token:
+        h.headers["Authorization"] = "Bearer " + token
+    return h, out, h.gate(path)
+assert _rh("/mcp")[2] and _rh("/remote/list")[2]
+assert not _rh("/mcp", token="")[2] and not _rh("/mcp", token="nope")[2] and not _rh("/api/tasks")[2] and not _rh("/api/answer", "POST")[2]
+assert _gate(False, "/remote/list") == (False, [403]) and _gate(True, "/remote/list") == (False, [403])
+h, out, _ = _rh("/remote/new", "POST")
+h.remote_post("/remote/new", {"id": "mac-x", "title": "맥 일", "session": "mac [9e2629]", "sid": "ms"})
+_m = board.split((board.BOARD / "mac-x" / "task.md").read_text())[0]
+assert out[-1][0] == 200 and _m["remote"] == "mac" and _m["sid"] == "ms" and _m["session"] == "mac [9e2629]", (out, _m)
+_f = board.BOARD / "mac-x" / "task.md"
+h.remote_post("/remote/raw", {"id": "mac-x", "text": "---\ntitle: 바꿈\nremote: 남\n---\n본문\n", "mtime": 0}); assert out[-1][0] == 409
+h.remote_post("/remote/raw", {"id": "mac-x", "text": "---\ntitle: 바꿈\nremote: 남\n---\n본문\n", "mtime": _f.stat().st_mtime})
+assert board.split(_f.read_text())[0]["remote"] == "mac"   # 이름은 못 바꾼다
+try:
+    h.own("t"); raise AssertionError("남의 문서를 열었다")
+except KeyError:
+    pass
+board._cinfo.update(at=_t.time() + 1e9, v=([("m1", 11, {"sessionId": "s1", "name": "가"}),
+                                            ("r1", 0, {"sessionId": "s1", "name": "가", "_remote": "mac"})], {"가": 1}))
+assert board.chan_targets({"sid": "s1", "session": "가"}) == ["m1"]                    # 이 PC 문서 → 이 PC 연결만
+assert board.chan_targets({"sid": "s1", "session": "가", "remote": "mac"}) == ["r1"]   # 맥 문서 → 맥 연결만
+assert board.chan_targets({"session": "가 [abc123]", "remote": "mac"}) == ["r1"] and board.chan_targets({"sid": "s1", "remote": "남"}) == []
+print("remote ok")
+
+# 읽음 표시(11-23): 열어 본 뒤 세션이 바꾼 것만 '새' — 목록 한 줄 요약과 블록 표시, 끝난 작업도 읽기 전엔 새
+import time as _tm
+_rd = board.BOARD / "읽음"; _rd.mkdir()
+_rf = _rd / "task.md"
+_rf.write_text("---\ntitle: 읽음\nstatus: 진행 중\n---\n## 요약\n지금: 하는 중\n\n## 정할 것\n### [ ] Q1. 할까?\n-> 응\n\n## 알려 드릴 것\n- 옛 소식\n")
+assert board.summary("읽음")["news"] == {"labels": ["새 작업"], "now": False}          # 한 번도 안 본 작업
+board.mark_read(_rd)
+assert board.summary("읽음")["news"] is None
+_tm.sleep(0.02)
+_rf.write_text(_rf.read_text().replace("지금: 하는 중", "지금: 끝냄").replace("status: 진행 중", "status: 끝")
+               .replace("-> 응\n", "-> 응\n⇒ 했습니다\n\n### [ ] Q2. 또?\n").replace("- 옛 소식\n", "- 옛 소식\n- 새 소식\n"))
+_n = board.summary("읽음")["news"]
+assert _n == {"labels": ["끝남", "지금 줄", "새 질문 Q2", "새 답 1", "본문 1줄"], "now": True}, _n
+_dt2 = board.detail("읽음")
+_q1 = next(b for b in _dt2["blocks"] if b.get("id") == "Q1")
+assert [e.get("new", False) for e in _q1["entries"]] == [False, True] and not _q1["new"]
+assert next(b for b in _dt2["blocks"] if b.get("id") == "Q2")["new"]
+_al = next(b for b in _dt2["blocks"] if b["type"] == "md" and "새 소식" in b["text"])
+assert [_al["text"].split("\n")[i] for i in _al["new"]] == ["- 새 소식"], _al
+board.mark_read(_rd)
+assert board.summary("읽음")["news"] is None
+print("read ok")
+
+# 사용자 말 지키기(11-24 Q1=A): 세션이 지운 `->` 말·칸은 되살리고, 사용자 화면이 지운 자기 말은 받아들인다
+_kd = board.BOARD / "지키기"; _kd.mkdir()
+_kf = _kd / "task.md"
+_kf.write_text("---\ntitle: 지키기\n---\n## 요약\n지금: 하는 중\n\n## 정할 것\n### [ ] Q1. 할까?\n-> 응\n   둘째 줄\n\n"
+               "### [ ] Q2. 또?\n-> 나중에\n\n## 알려 드릴 것\n\n## 메모\n-> 메모 하나\n\n-> 메모 둘\n")
+board.keep_said(_kd)                                                    # 처음 = 기록만
+_orig = board.said_now(_kf.read_text())
+_kf.write_text("---\ntitle: 지키기\n---\n## 요약\n지금: 새로 씀\n\n## 정할 것\n### [ ] Q1. 할까?\n⇒ 했습니다\n")   # 세션이 통째로 다시 씀
+board.keep_said(_kd)
+_t = _kf.read_text()
+_s = board.said_now(_t)
+assert sorted(w for _, w in _s["words"]) == sorted(w for _, w in _orig["words"]) and _s["secs"] == list(board.SECS), _t
+_it = items(_t)
+assert [e["who"] for e in _it["Q1"]["entries"]] == ["claude", "claude", "me"] and _it["Q1"]["turn"] == "claude", _t   # 표시는 말 앞 — 차례는 세션
+assert "Q2 이 없어져 메모로 옮김" in _t and _t.index("## 알려 드릴 것") < _t.index("## 메모"), _t
+board.keep_said(_kd)
+assert _kf.read_text() == _t                                            # 되살린 뒤엔 그대로(되풀이 없음)
+_kf.write_text(_t.replace("-> 메모 하나\n", ""))                       # 사용자 화면이 지운 것
+board.keep_said(_kd, accept=True)
+board.keep_said(_kd)
+assert "메모 하나" not in _kf.read_text()
+_tm.sleep(0.02); board.stamp_all()                                       # 서버 고리(1.5초마다)로도 — 메모 칸째 지운 경우
+_kf.write_text(_kf.read_text().split("## 메모")[0])
+_tm.sleep(0.02); board.stamp_all()
+assert "## 메모" in _kf.read_text() and "메모 둘" in _kf.read_text(), _kf.read_text()
+_kd2 = board.BOARD / "지키기2"; _kd2.mkdir()                           # 이어 쓴 말 사이에 세션이 답을 끼워도 되살리지 않는다(11-24 '이슈')
+_kf2 = _kd2 / "task.md"
+_kf2.write_text("---\ntitle: 지키기2\n---\n## 요약\n지금: x\n\n## 메모\n-> 하나\n-> 둘\n   셋\n")
+board.keep_said(_kd2)
+_kf2.write_text("---\ntitle: 지키기2\n---\n## 요약\n지금: x\n\n## 메모\n-> 하나\n⇒ 답\n-> 둘\n   셋\n⇒ 답2\n")
+board.keep_said(_kd2)
+assert "되살렸" not in _kf2.read_text(), _kf2.read_text()
+_kf2.write_text("---\ntitle: 지키기2\n---\n## 요약\n지금: x\n\n## 메모\n-> 하나\n⇒ 답\n⇒ 답2\n")   # 줄을 지우면 그 줄만
+board.keep_said(_kd2)
+_t2 = _kf2.read_text()
+assert _t2.count("-> 하나") == 1 and _t2.endswith("⇒ (보드) 세션이 지운 사용자 말을 되살렸습니다\n-> 둘\n-> 셋\n"), repr(_t2)
+_s2 = _kd2 / ".said"; _s2.write_text('{"secs": [], "words": [["메모", "하나"]]}')   # 옛 기록(v 없음)은 견주지 않는다
+_kf2.write_text("---\ntitle: 지키기2\n---\n## 요약\n지금: x\n\n## 메모\n⇒ 답\n")
+board.keep_said(_kd2)
+assert "되살렸" not in _kf2.read_text() and '"v": 2' in _s2.read_text()
+print("said ok")
+
+# 작업 번호 — 보드 전체 하나, 폴더가 생긴 순, 지운 번호는 다시 안 씀, 이름·번호 둘 다 받음(11-25 'task-번호가-있으면-좋겠는데')
+board.BOARD = _p.Path(tempfile.mkdtemp()); board._nums["at"] = 0
+for _n in ("먼저", "1502", "나중"):
+    (board.BOARD / _n).mkdir(); (board.BOARD / _n / "task.md").write_text(DOC); _tm.sleep(0.01)
+_ns = board.numbers()
+assert sorted(_ns.values()) == [1, 2, 3] and _ns["먼저"] < _ns["나중"], _ns
+assert board.tid_of("#%d" % _ns["나중"]) == "나중" and board.tid_of(str(_ns["먼저"])) == "먼저" and board.tid_of("1502") == "1502"
+assert board.summary("나중")["no"] == _ns["나중"] and board.search("#%d" % _ns["먼저"])[0]["id"] == "먼저"
+for _f in (board.BOARD / "나중").iterdir():
+    _f.unlink()
+(board.BOARD / "나중").rmdir(); (board.BOARD / "새것").mkdir(); (board.BOARD / "새것" / "task.md").write_text(DOC)
+assert board.no_of("새것") == 4 and board.no_of("먼저") == _ns["먼저"]                 # 지운 3번은 다시 안 씀
+try:
+    board.tid_of("#99"); raise SystemExit("없는 번호가 통과")
+except KeyError:
+    pass
+print("no ok")
+
+# board say — 명령 한 번에 지금 줄·질문 답·[v]·새 질문·메모 답·보고·끝(Read·Edit 단계를 줄이려고, 11-25)
+(board.BOARD / "말하기").mkdir(); (board.BOARD / "말하기" / "task.md").write_text(DOC)
+_said_before = [l for l in DOC.split("\n") if l.startswith("->")]
+board.main(["say", "말하기", "--now", "고치는 중", "--answer", "Q1", "A 로 갑니다\n둘째 줄", "--decide", "Q1",
+            "--ask", "### [ ] Q4. 새로 물을 것\nA · B", "--memo", "받았습니다", "--report", "**끝냈습니다**\n  - 자세히"])
+_t = (board.BOARD / "말하기" / "task.md").read_text()
+_b = {b.get("id", b["type"]): b for b in blocks(_t) if b["type"] != "md"}
+assert "\n## 요약\n지금: 고치는 중\n한 줄\n" in _t, _t
+assert _b["Q1"]["status"] == "v" and _b["Q1"]["entries"][-1] == {"who": "claude", "text": "A 로 갑니다\n둘째 줄"}, _b["Q1"]
+assert _b["Q4"]["status"] == " " and _b["Q4"]["turn"] == "me", _b["Q4"]
+assert _b["memo"]["entries"][-1]["who"] == "claude" and _b["memo"]["entries"][-1]["text"] == "받았습니다"
+assert _t.index("## 알려 드릴 것\n- ") < _t.index("## 메모") and "**끝냈습니다**\n  - 자세히\n" in _t     # 없던 칸은 메모 앞에
+assert [l for l in _t.split("\n") if l.startswith("->")] == _said_before                              # 사용자 말은 그대로
+board.main(["say", "말하기", "--now", "지금: 끝 — 됨", "--report", "- 12:00 둘째 보고", "--done"])
+_t = (board.BOARD / "말하기" / "task.md").read_text()
+assert board.split(_t)[0]["status"] == "끝" and _t.count("지금:") == 1 and "지금: 끝 — 됨" in _t
+assert _t.index("- 12:00 둘째 보고") < _t.index("끝냈습니다")                                          # 새 보고가 맨 위
+try:
+    board.main(["say", "말하기", "--answer", "Q9", "없음"]); raise AssertionError("없는 질문이 통과")
+except SystemExit as e:
+    assert "질문이 없습니다" in str(e)
+board.main(["say", "말하기", "--ask", "### [ ] Q4. 또 Q4\nA · B"])                              # 겹친 번호는 다음 번호로(12-07 Q2 두 개)
+_t = (board.BOARD / "말하기" / "task.md").read_text()
+assert "### [ ] Q5. 또 Q4" in _t and _t.count("Q4.") == 1, _t
+board.main(["say", "말하기", "--memo", "받았습니다(아래 '알려 드릴 것', 아래 Q5)", "--now", "위 '알려 드릴 것' 참고"])   # 칸 위치는 쓰는 칸 기준(12-07 #472)
+_t = (board.BOARD / "말하기" / "task.md").read_text()
+assert "⇒ 받았습니다(위 '알려 드릴 것', 위 Q5)" in _t and "지금: 아래 '알려 드릴 것' 참고" in _t, _t
+board.main(["say", "말하기", "--now", "⛔ 막힘: 환경 x — 메모에 'ㄱ' 쓰고 [보내기]"])                       # 특정 낱말을 요구하지 않는다(12-07 #474)
+assert "지금: ⛔ 막힘: 환경 x — 메모에 한마디 쓰고 [보내기]" in (board.BOARD / "말하기" / "task.md").read_text()
+print("say ok")
+
+# 겹친 질문 번호 — 세션이 Edit 로 넣어도 서버(stamp_all)가 뒤엣것을 다음 번호로, 사용자 말은 제자리(되살리기로 앞 질문에 붙지 않게)
+_d = board.BOARD / "겹침"; _d.mkdir()
+_f = _d / "task.md"
+_f.write_text("---\ntitle: 겹침\n---\n## 정할 것\n### [v] Q2. 앞 질문\n-> 앞 답\n\n```\n### [ ] Q2. 펜스 안은 질문 아님\n```\n### [ ] Q2. 뒤 질문\n-> A\n")
+board.keep_said(_d)
+board.stamp_all()
+_t = _f.read_text()
+assert "### [v] Q2. 앞 질문" in _t and "### [ ] Q3. 뒤 질문" in _t and "### [ ] Q2. 펜스 안은 질문 아님" in _t, _t
+board._stamped.pop("겹침", None); board.stamp_all()
+assert _f.read_text() == _t and "되살렸" not in _t, _f.read_text()                           # 번호를 바꾼 뒤 사용자 말을 '사라진 말'로 보지 않는다
+assert board.fix_dup_ids("### [ ] Q1. a\n### [ ] Q1. b\n### [ ] Q1. c")[0].split("\n") == ["### [ ] Q1. a", "### [ ] Q2. b", "### [ ] Q3. c"]
+print("dup ok")
+
+# PR 묶기·지켜보기
+assert board.pr_key("1724") == board.pr_key("#1724") == "o/r#1724"
+assert board.pr_key("https://github.com/a/b-c/pull/12") == board.pr_key("a/b-c#12") == "a/b-c#12"
+try:
+    board.pr_key("abc"); raise AssertionError("PR 아닌 값이 통과")
+except ValueError:
+    pass
+_n = lambda **k: {"state": "OPEN", "sha": "s1", "conflict": False, "fail": [], "review": "run", "talk": 0} | k
+assert board.pr_events(None, _n()) == []                                                        # 막 올린 PR — 아직 할 일 없음
+assert board.pr_events(None, _n(conflict=True, fail=["test"])) == ["충돌 남", "검사 실패: test"]    # 처음 볼 때도 막힌 것은
+assert board.pr_events(None, _n(review="ok")) == []                                             # 처음 볼 때 지난 리뷰는 다시 안 알림
+assert board.pr_events(_n(), _n(review="ok")) == ["AI 리뷰 나옴: 통과"]                          # 통과여도 알린다(지적을 읽게)
+assert board.pr_events(_n(review="ok"), _n(review="ok")) == []
+assert board.pr_events(_n(review="ok"), _n(sha="s2", review="fail")) == ["AI 리뷰 나옴: 수정 요청"]
+assert board.pr_events(_n(fail=["test"]), _n(fail=["test"])) == []                              # 같은 커밋의 같은 실패는 한 번만
+assert board.pr_events(_n(fail=["test"]), _n(sha="s2", fail=["test"])) == ["검사 실패: test"]
+assert board.pr_events(_n(), _n(talk=2)) == ["사람 댓글·리뷰 2개 새로"]
+assert board.pr_events(_n(), _n(state="MERGED")) == ["머지됨"] and board.pr_events(None, _n(state="MERGED")) == []
+assert "사용자가 보낸 말이 아니다" in board.pr_note("겹침", "o/r#9", {"title": "t", "url": "u"}, ["충돌 남"])
+
+board.main(["say", "말하기", "--pr", "1724", "--pr", "a/b#3"])
+assert board.prs(board.BOARD / "말하기") == ["o/r#1724", "a/b#3"]
+board.main(["say", "겹침", "--pr", "1724"])                                                      # 한 PR 은 한 작업 — 옮겨 묶인다
+assert board.prs(board.BOARD / "말하기") == ["a/b#3"] and board.prs(_d) == ["o/r#1724"]
+board.main(["say", "말하기", "--unpr", "a/b#3"])
+assert board.prs(board.BOARD / "말하기") == []
+assert board.summary("겹침")["prs"] == [{"key": "o/r#1724"}]
+# 묶인 PR 이 열려 있으면 세션은 못 닫는다 — 지금 줄을 '머지 기다림'으로(12-07 #476 Q1=A)
+_gh0, _st = board.gh, {"v": "OPEN"}
+board.gh = lambda *x: _st["v"] if x[:2] == ("pr", "view") else None
+board.main(["say", "겹침", "--now", "끝 — 다 함", "--done"])
+_m, _b = board.split((_d / "task.md").read_text())
+assert _m.get("status") != "끝" and "지금: PR #1724 머지 기다림 — 다 함" in _b, _b
+try:
+    board.main(["done", "겹침"]); raise AssertionError("열린 PR 인데 닫힘")
+except SystemExit as e:
+    assert "PR #1724" in str(e)
+_st["v"] = "MERGED"; board.main(["say", "겹침", "--done"])
+assert board.split((_d / "task.md").read_text())[0]["status"] == "끝"
+board.gh = _gh0; (_d / "task.md").write_text((_d / "task.md").read_text().replace("status: 끝", "status: 진행 중"))
+_old = _tm.time() - 5 * 86400; import os as _os; _os.utime(_d / "task.md", (_old, _old))     # 사흘 넘게 손 안 댐 → 화면에 '멈춤'(Q2=B)
+assert board.summary("겹침")["idle"] == 5 and board.summary("말하기")["idle"] == 0
+
+import io as _io, sys as _sys, contextlib as _cl
+_f.write_text(board.set_meta(_f.read_text(), "sid", "S-훅"))
+def _hook(cmd, out, sid="S-훅"):
+    _sys.stdin = _io.StringIO(json.dumps({"session_id": sid, "tool_input": {"command": cmd}, "tool_response": {"stdout": out}}))
+    buf = _io.StringIO()
+    with _cl.redirect_stdout(buf):
+        board.main(["pr-hook"])
+    _sys.stdin = _sys.__stdin__
+    return buf.getvalue()
+_g = "gh pr " + "create"
+assert _hook("git push", "https://github.com/o/r/pull/77") == ""                        # PR 만들기가 아니면 아무것도
+_o = _hook(f"cd x && PR_BRIEFED=1 {_g} -R o/r", "https://github.com/o/r/pull/77\n")
+assert "o/r#77" in board.prs(_d) and "#" in json.loads(_o)["hookSpecificOutput"]["additionalContext"], _o
+_o = _hook(f"{_g}", "https://github.com/o/r/pull/78", sid="남의-세션")
+assert "묶을 진행 중 작업이 이 세션에 없다" in json.loads(_o)["hookSpecificOutput"]["additionalContext"]
+# pr_poll — 문서의 'PR #N'(내가 연 열린 PR)을 묶고, 상태가 바뀌면 그 작업 세션에 알린다(gh 는 가짜)
+_view = {"n": 1800, "title": "가짜", "url": "u", "state": "OPEN", "sha": "a", "conflict": False, "talk": 0,
+         "checks": [{"name": "test", "st": "IN_PROGRESS"}]}
+def _fake_gh(*a):
+    return json.dumps(_open) if a[:2] == ("pr", "list") else json.dumps(_view) if a[2] == "1800" else None
+_open = [1800]
+_sent = []
+board.gh, _real_put = _fake_gh, board._chan_put
+board._chan_put = lambda hits, tid, content: _sent.append((tid, content)) or 1
+_d2 = board.BOARD / "자동묶기"; _d2.mkdir()
+(_d2 / "task.md").write_text("---\ntitle: 자동\n---\n## 알려 드릴 것\n- PR #1800 올렸어요 · #1801 은 남의 것\n")
+board.pr_poll()
+assert board.prs(_d2) == ["o/r#1800"] and _sent == [], (board.prs(_d2), _sent)       # 막 올린 PR — 묶기만
+_view["checks"] = [{"name": "test", "st": "FAILURE"}, {"name": "review", "st": "SKIPPED"}]
+board.pr_poll()
+assert len(_sent) == 1 and "검사 실패: test" in _sent[0][1] and board.pr_state(_d2)["o/r#1800"]["note"]["sent"] == 1, _sent
+board.pr_poll()
+assert len(_sent) == 1                                                                           # 같은 실패는 다시 안 알림
+_view["state"] = "MERGED"
+board.pr_poll(); board.pr_poll()
+assert "AI 리뷰 나옴" not in _sent[0][1]                                                                # 리뷰 건너뜀(test 실패)은 '통과'가 아니다
+assert len(_sent) == 2 and "머지됨" in _sent[1][1]                                                 # 머지는 한 번, 그 뒤엔 안 본다
+# 자동 묶기는 한 곳에 적힌 PR 만 — 둘이 적으면 안 묶고(남의 작업으로 알림 가지 않게), 진행 중이 끝난 것보다 먼저, 끝난 작업만 적었으면 거기로
+_open = [1802, 1803, 1804]
+for _n, _st, _txt in [("겹1", "진행 중", "PR #1802"), ("겹2", "진행 중", "PR #1802 충돌 풀었음"),
+                      ("끝A", "끝", "PR #1803 · PR #1804"), ("진B", "진행 중", "PR #1803")]:
+    (board.BOARD / _n).mkdir(); (board.BOARD / _n / "task.md").write_text(f"---\ntitle: t\nstatus: {_st}\n---\n{_txt}\n")
+board.pr_poll()
+assert board.prs(board.BOARD / "겹1") == board.prs(board.BOARD / "겹2") == [], "여러 작업에 적힌 PR 이 묶임"
+assert board.prs(board.BOARD / "진B") == ["o/r#1803"] and board.prs(board.BOARD / "끝A") == ["o/r#1804"]
+# 못 받은 알림은 세션이 붙을 때까지 다시 — 세션이 꺼져 있던 동안 난 충돌이 묻히지 않게
+_open, _view = [1800], dict(_view, state="OPEN", sha="b", conflict=True, checks=[])
+(_d2 / ".prs.json").write_text(json.dumps({"o/r#1800": dict(_view, fail=[], run=[], review=None, conflict=False)}))
+_sent.clear(); board._chan_put = lambda hits, tid, content: 0
+board.pr_poll()
+assert board.pr_state(_d2)["o/r#1800"]["note"]["sent"] == 0                            # 듣는 세션 없음
+board._chan_put = lambda hits, tid, content: _sent.append((tid, content)) or 1
+board.pr_poll()
+assert len(_sent) == 1 and "충돌 남" in _sent[0][1] and "지금 넣음" in _sent[0][1], _sent
+assert board.pr_state(_d2)["o/r#1800"]["note"]["sent"] == 1
+board.pr_poll()
+assert len(_sent) == 1                                                                           # 받은 뒤엔 다시 안 보냄
+board._chan_put = _real_put
+print("pr ok")
+
+# board list — 기본은 진행 중만
+buf = _io.StringIO()
+with _cl.redirect_stdout(buf):
+    board.main(["list"])
+assert "끝난 작업" in buf.getvalue() and "말하기" not in buf.getvalue(), buf.getvalue()           # 말하기는 위에서 --done
+buf = _io.StringIO()
+with _cl.redirect_stdout(buf):
+    board.main(["list", "--all"])
+assert "말하기" in buf.getvalue()
+print("list ok")

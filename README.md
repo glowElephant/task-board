@@ -47,7 +47,8 @@ cloudflared tunnel --config ~/.cloudflared/board.yml run   # 사용자 서비스
 ```bash
 board new <작업> --title "제목" --session "세션 이름 [ref]"   # 문서 만들기
 board wait <작업>          # 채널 없는 세션만 — [보내기]까지 대기(Bash run_in_background)
-board done <작업>          # 끝난 작업으로
+board done <작업|번호>     # 끝난 작업으로 — 이름 자리엔 번호(327·#327)도 된다
+board say <작업|번호> --now … --memo … --answer Q1 … --decide Q1 --ask … --report … --done   # 문서 고치기를 한 번에
 board list                 # 목록
 ```
 

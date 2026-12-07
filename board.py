@@ -10,20 +10,24 @@
   board new <작업> --title T --session S    작업 문서 만들기 — 마지막 줄이 board wait 를 걸지 말지 알려 준다
   board wait <작업>... [--max 분]           (채널 없는 세션만) [보내기]까지 대기 — Bash run_in_background 로 건다
                                             exit 0 = 보냄(읽고 반영) · 3 = 시간 초과(다시 건다) · 5 = 이 세션은 채널이 있어 안 기다림
-  board done <작업>                         끝으로 표시 (목록 '끝난 작업' 으로) — 🔔 를 켠 작업이면 슬랙 DM 이 간다
+  board done <작업|번호>                    끝으로 표시 (목록 '끝난 작업' 으로) — 🔔 를 켠 작업이면 슬랙 DM 이 간다
   board list                                작업 목록
-  board url [<작업>]                        화면 주소
+  board url [<작업|번호>]                   화면 주소 — 작업 이름 자리엔 번호(327·#327)도 된다(wait 도)
   board banner [--shot]                     이 세션의 '끝' 배너 꾸미기 — 설정 파일 경로·틀, --shot 이면 화면에 안 띄우고 PNG 로
+  board remote add <이름> --out <파일>      다른 PC 세션의 문 — 토큰을 파일로(그 PC 의 board_remote.py 가 쓴다) · remote rm <이름>
 
 설정: 환경변수 > ~/.config/board/env (KEY=VALUE). BOARD_DIR(기본 ~/board) · BOARD_PORT(기본 8770) ·
 BOARD_EXTRA(옛 txt 문서 폴더, os.pathsep 로 여럿 — 탭으로 보여 주기만 한다) ·
 SLACK_BOT_TOKEN + BOARD_SLACK_EMAIL 또는 BOARD_SLACK_USER(밖에서 볼 때 로그인 코드와 🔔 끝 알림을 그 사람 슬랙 DM 으로 — 둘 다 있어야 밖의 문이 열린다) ·
 BOARD_PUBLIC_PORT(기본 BOARD_PORT+1) · BOARD_PUBLIC_URL(슬랙 알림 링크, 예 https://board.example.com) ·
-BOARD_POPUP(0 이면 작업이 끝날 때 이 PC 화면 위 배너(popup.py)를 안 띄운다).
+BOARD_REMOTE_PORT(기본 BOARD_PORT+2 — 다른 PC 문, 127.0.0.1 에만 열고 그 PC 로는 SSH 역방향 터널) ·
+BOARD_POPUP(0 이면 작업이 끝날 때 이 PC 화면 위 배너(popup.py)를 안 띄운다) ·
+BOARD_PR_REPO(owner/repo — 'PR #N'·`say --pr N` 처럼 번호만 적은 PR 의 저장소, 없으면 번호만으론 안 묶는다).
 """
 import argparse
 import collections
 import datetime
+import fcntl
 import hashlib
 import hmac
 import http.cookies
@@ -68,6 +72,8 @@ SLACK_EMAIL = CFG.get("BOARD_SLACK_EMAIL", "")  # 코드·알림을 받을 사�
 SLACK_USER = CFG.get("BOARD_SLACK_USER", "")    # 또는 슬랙 멤버 ID(U…) — 봇에 메일 찾기 권한이 없을 때
 PUBLIC_PORT = int(CFG.get("BOARD_PUBLIC_PORT") or PORT + 1)
 PUBLIC_URL = CFG.get("BOARD_PUBLIC_URL", "").rstrip("/")
+REMOTE_PORT = int(CFG.get("BOARD_REMOTE_PORT") or PORT + 2)
+REMOTES = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "board" / "remotes.json"   # sha256(토큰) → {"name"}
 LOGINS = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "board" / "logins.json"
 USAGE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "board" / "usage"   # 상태줄이 세션마다 남기는 한도 사용량
 POPUP = (CFG.get("BOARD_POPUP") or "1") != "0"   # 화면(DISPLAY)은 띄울 때 gui_env() 가 본다
@@ -293,11 +299,35 @@ def _item_range(lines, item_id):
     return start, end
 
 
+def qid_next(ids):
+    """다음 빈 질문 번호 — Q 숫자 중 가장 큰 것 + 1."""
+    return "Q%d" % (max([int(x[1:]) for x in ids if x[:1] == "Q" and x[1:].isdigit()] + [0]) + 1)
+
+
+def fix_dup_ids(text):
+    """같은 번호 질문이 둘이면 뒤엣것을 다음 빈 번호로 — 화면 답·`_item_range` 는 번호로 첫 질문만 찾는다(12-07 routine-watch Q2 두 개)."""
+    lines = text.split("\n")
+    fz, seen, dups = fences(lines), set(), []
+    for i, ln in enumerate(lines):
+        if not fz[i] and (m := ITEM.match(ln)):
+            dups.append(i) if m.group(2) in seen else seen.add(m.group(2))
+    for i in dups:
+        q = qid_next(seen)
+        seen.add(q)
+        m = ITEM.match(lines[i])
+        lines[i] = lines[i][:m.start(2)] + q + lines[i][m.end(2):]
+    return "\n".join(lines), len(dups)
+
+
 def add_answer(text, item_id, answer):
     """사용자 말을 질문(item_id) 또는 ## 메모(MEMO) 끝에 덧붙인다 — 화면은 보낸 칸을 비우고 대화에 쌓는다."""
     if not answer.strip():
         return text
-    new = [("-> " + l) if l else "->" for l in answer.rstrip().split("\n")]
+    return append_lines(text, item_id, [("-> " + l) if l else "->" for l in answer.rstrip().split("\n")])
+
+
+def append_lines(text, item_id, new):
+    """줄들을 질문(item_id) 또는 ## 메모 끝(꼬리 빈 줄 앞)에 넣는다 — 메모 칸이 없으면 만든다."""
     lines = text.split("\n")
     fz = fences(lines)
     if item_id == MEMO:
@@ -371,7 +401,10 @@ def listeners():
             if rest[i].startswith("--"):
                 i += 1 if "=" in rest[i] else 2   # --max 110 / --max=110
                 continue
-            ids.add(rest[i])
+            try:
+                ids.add(tid_of(rest[i]))   # board wait 327 처럼 번호로 건 것도
+            except KeyError:
+                ids.add(rest[i])
             i += 1
     _heard.update(at=time.time(), ids=ids)
     return ids
@@ -394,20 +427,26 @@ def summary(tid):
                 "mine": mine, "waiting": 0, "mtime": f.stat().st_mtime,
                 "asks": [m.group(1).strip() for m in re.finditer(r"^\s*\[ \]\s*(.+)$", text, re.M)]}
     meta, body = split(text)
-    items = [b for b in parse(body) if b["type"] == "item"]
+    blocks = parse(body)
+    items = [b for b in blocks if b["type"] == "item"]
     status = "끝" if meta.get("status", "") in DONE else "진행 중"
     mine, waiting, now = sum(i["turn"] == "me" for i in items), sum(i["turn"] == "claude" for i in items), doing(brief(body))
     # 멈춤: 진행 중인데 세션은 일 안 하고(쉼·꺼짐) 사용자에게 열린 질문도 없다 — 세션이 규칙을 지켰는지와 상관없이 사실로 판정한다.
     # 11-12 Steam: 사용자 할 일("5분 실행")이 닫은 질문 답에만 있어 '내 차례 없음'으로 떴다. 남이 할 일만 기다리면 `지금: … 기다림`(기존 규칙).
     sched = until(now, f.stat().st_mtime) if status == "진행 중" else None
     stuck = status == "진행 중" and not mine and not waiting and live().get(meta.get("sid", "")) != "busy" and "기다림" not in (now or "") and not sched
-    return {"id": tid, "kind": "task", "title": meta.get("title") or tid, "session": meta.get("session", ""),
+    hits, new = chan_targets(meta), unread(d)
+    with _chans_lock:
+        held = new and bool(hits) and all(chan_busy(_chans[m]) for m in hits if m in _chans)   # 보냈는데 세션이 일하는 중 — 끝나면 들어간다
+    return {"id": tid, "no": no_of(tid), "kind": "task", "title": meta.get("title") or tid, "session": meta.get("session", ""), "sid": meta.get("sid", ""),
             "status": status, "stuck": stuck, "until": sched,
+            # 12-07 #476 Q2=B: 사흘 넘게 아무도 손 안 댄 열린 작업은 화면에 '멈춤'만(세션에 묻지는 않는다)
+            "idle": int((time.time() - f.stat().st_mtime) // 86400) if status == "진행 중" and not sched and time.time() - f.stat().st_mtime > 3 * 86400 else 0,
             "mine": mine or int(stuck), "waiting": waiting,
             "asks": [f"{i['id']}. {i['title']}" for i in items if i["turn"] == "me"],
-            "listening": tid in listeners() or bool(chan_targets(meta)), "unread": unread(d), "mtime": f.stat().st_mtime,
+            "listening": tid in listeners() or bool(hits), "unread": new, "held": held, "mtime": f.stat().st_mtime,
             "now": now, "brief": brief(body)[:600], "live": live().get(meta.get("sid", "")),
-            "bell": (d / ".bell").exists(), "local": is_local(meta)}
+            "bell": (d / ".bell").exists(), "local": is_local(meta), "news": news(d, meta, body, blocks, f.stat().st_mtime), "prs": pr_view(d)}
 
 
 def all_ids():
@@ -419,6 +458,72 @@ def all_ids():
                 seen.add(f.name)
                 ids.append("txt:" + f.name)
     return ids
+
+
+# ── 작업 번호 ────────────────────────────────────────────────────────────────
+# 11-25 사용자 "세션에서 관리하는 테스크번호로 테스크를 내가 확인해서 세션한테 말할때 편하도록" — Q1=A: 보드 전체에 하나, 만든 순, 다시 안 씀.
+# 문서 머리가 아니라 `.numbers.json` 한 곳에 둔다 — 세션 Write·맥 put 이 머리를 다시 써도 번호가 안 사라지고,
+# 처음 매길 때 문서 325개의 수정 시각(목록 순서·'갱신' 시각·읽음 표시)을 건드리지 않는다.
+_nums = {"at": 0.0, "ids": {}, "board": None}
+
+
+def born(tids):
+    """폴더가 생긴 시각 — 파이썬 3.10 엔 st_birthtime 이 없어 GNU stat %.9W(초 단위면 같은 초에 만든 것끼리 이름순이 된다). 모르면(0·실패) task.md 수정 시각."""
+    w = subprocess.run(["stat", "-c", "%.9W", *(str(BOARD / t) for t in tids)], capture_output=True, text=True).stdout.split()
+    out = {}
+    for i, t in enumerate(tids):
+        f = BOARD / t / "task.md"
+        try:
+            b = float(w[i]) if len(w) == len(tids) else 0.0
+        except ValueError:
+            b = 0.0
+        out[t] = b or (f.stat().st_mtime if f.exists() else time.time())
+    return out
+
+
+def numbers():
+    """작업 id → 번호. 번호 없는 작업은 폴더가 생긴 순으로 다음 번호를 받는다. 지운 작업의 번호는 다시 안 쓴다(next 만 오른다).
+    서버(목록 2초마다)와 CLI(board new)가 같이 부른다 — 파일 잠금 안에서 읽고 쓴다. 1초 캐시."""
+    if not BOARD.is_dir():
+        return {}
+    if time.time() - _nums["at"] < 1 and _nums["board"] == BOARD:
+        return _nums["ids"]
+    nums = BOARD / ".numbers.json"
+    with open(BOARD / ".numbers.lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            v = json.loads(nums.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            v = {"next": 1, "ids": {}}
+        new = [t for t in all_ids() if not t.startswith("txt:") and t not in v["ids"]]
+        if new:
+            b = born(new)
+            for t in sorted(new, key=lambda t: (b[t], t)):
+                v["ids"][t] = v["next"]
+                v["next"] += 1
+            write(nums, json.dumps(v, ensure_ascii=False))
+    _nums.update(at=time.time(), ids=v["ids"], board=BOARD)
+    return v["ids"]
+
+
+def no_of(tid):
+    if tid.startswith("txt:"):
+        return None
+    n = numbers().get(tid)
+    if n is None:   # 1초 캐시 사이에 막 생긴 작업
+        _nums["at"] = 0
+        n = numbers().get(tid)
+    return n
+
+
+def tid_of(x):
+    """작업 이름 또는 번호(327·#327) → 작업 이름. 숫자만인 폴더(예: 1502)가 있으면 그 폴더가 먼저 — 번호로 부르려면 #1502."""
+    if x.startswith("#") or (x.isdigit() and not (BOARD / x / "task.md").is_file()):
+        hit = next((t for t, n in numbers().items() if str(n) == x.lstrip("#")), None)
+        if hit is None:
+            raise KeyError(x)
+        return hit
+    return x
 
 
 def search(q, hide=lambda tid: False):
@@ -440,7 +545,14 @@ def search(q, hide=lambda tid: False):
         i = min((line.lower().find(t) for t in terms if t in line.lower()), default=0)
         snip = line[max(0, i - 40):i + 100]
         out.append({"id": tid, "snippet": ("…" if i > 40 else "") + snip + ("…" if i + 100 < len(line) else ""), "mtime": f.stat().st_mtime})
-    return sorted(out, key=lambda x: -x["mtime"])
+    out.sort(key=lambda x: -x["mtime"])
+    try:   # 번호(327·#327)면 그 작업을 맨 위에 — 화면은 Enter 로 맨 위를 연다
+        t = tid_of("#" + q.strip().lstrip("#")) if re.fullmatch(r"#?\d+", q.strip()) else None
+    except KeyError:
+        t = None
+    if t and not hide(t) and (BOARD / t / "task.md").is_file():
+        out = [{"id": t, "snippet": f"작업 번호 #{no_of(t)}", "mtime": (BOARD / t / "task.md").stat().st_mtime}] + [x for x in out if x["id"] != t]
+    return out
 
 
 def detail(tid):
@@ -451,6 +563,7 @@ def detail(tid):
         meta, body = split(text)
         out["blocks"] = parse(body)
         stamp(d, out["blocks"], f.stat().st_mtime)
+        news(d, meta, body, out["blocks"], f.stat().st_mtime)
         # 문서가 부르는 그림의 수정 시각 — 화면이 주소에 ?v= 로 붙여, 같은 그림은 다시 받지 않고 바뀐 그림만 새로 받는다
         out["files"] = {s: (p.stat().st_mtime_ns) for s in set(re.findall(r"!\[[^\]]*\]\(([^)\s]+)", text))
                         if (p := (d / s).resolve()).is_file() and d.resolve() in p.parents}
@@ -467,15 +580,81 @@ def stamp(d, blocks, mtime, first=False):
     except (OSError, ValueError):
         old = None
     at = "" if old is None and first else datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
-    cur, n = {}, collections.Counter()
+    cur = {}
+    for _, e, key in ekeys(blocks):
+        e["at"] = cur[key] = (old or {}).get(key, at)
+    if cur != old:
+        write(f, json.dumps(cur))
+
+
+def ekeys(blocks):
+    """말마다 (블록, 말, 키) — 키 = 질문·누구·글·같은 글 몇 번째. `.times`(받은 시각)와 `.read`(읽은 것)가 같이 쓴다."""
+    n = collections.Counter()
     for b in blocks:
         for e in b.get("entries", ()):
             k = f"{b.get('id', MEMO)}|{e['who']}|{e['text']}"
             n[k] += 1
-            key = hashlib.sha1(f"{k}|{n[k]}".encode()).hexdigest()[:12]
-            e["at"] = cur[key] = (old or {}).get(key, at)
-    if cur != old:
-        write(f, json.dumps(cur))
+            yield b, e, hashlib.sha1(f"{k}|{n[k]}".encode()).hexdigest()[:12]
+
+
+# ── 읽음 표시 ────────────────────────────────────────────────────────────────
+# 11-23 사용자 "내용갱신이 됐는데 뭐가 됐는지 알수없어서 … 갱신된건 표시해주고 내가 읽으면 표시가 없어지면" · "그 알림이 있기전까지는 끝난작업에도 안들어가는거야".
+# 사용자가 작업을 열면(또는 화면에서 쓰면) 그때 문서를 `.read` 에 찍어 둔다 — 말 키·본문 줄 지문·질문 id·지금 줄·끝 여부.
+# 문서가 그 뒤 바뀌면 찍어 둔 것과 견줘 무엇이 새로 생겼는지 목록·작업 화면에 보인다. 이 PC·폰이 같은 파일이라 한쪽에서 읽으면 둘 다 꺼진다.
+
+def mdlines(b):
+    """md 블록의 (줄 번호, 절 제목, 지문) — 빈 줄·코드 펜스(그림)는 뺀다: 화면이 거기엔 표시를 달 수 없다."""
+    ls, sec, out = b["text"].split("\n"), "", []
+    for i, (ln, fz) in enumerate(zip(ls, fences(ls))):
+        if fz or not ln.strip() or re.match(r"^\s*\|?\s*:?-{3,}", ln):   # 표 구분 줄(|---|)은 글이 아니다
+            continue
+        if re.match(r"^##\s", ln):
+            sec = ln.lstrip("#").strip()
+        out.append((i, sec, hashlib.sha1(ln.strip().encode()).hexdigest()[:10]))
+    return out
+
+
+def snap(meta, body, blocks):
+    return {"keys": [k for *_, k in ekeys(blocks)], "lines": [x for b in blocks if b["type"] == "md" for *_, x in mdlines(b)],
+            "items": [b["id"] for b in blocks if b["type"] == "item"], "now": doing(brief(body)), "done": meta.get("status", "") in DONE}
+
+
+def mark_read(d):
+    meta, body = split((d / "task.md").read_text(encoding="utf-8", errors="replace"))
+    write(d / ".read", json.dumps(snap(meta, body, parse(body)), ensure_ascii=False))
+
+
+def news(d, meta, body, blocks, mtime):
+    """읽은 뒤 바뀐 것 — 없으면 None. 말·질문 블록에 `new`, md 블록에 새 줄 번호 `new` 를 단다(작업 화면 표시).
+    ponytail: 줄 지문은 글만 본다 — 똑같은 줄이 다른 곳에 또 생기면 새 줄로 안 친다."""
+    r = d / ".read"
+    try:
+        if r.stat().st_mtime >= mtime:
+            return None
+        old = json.loads(r.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"labels": ["새 작업"], "now": False}
+    except (OSError, ValueError):
+        return None
+    keys, lines, items = set(old.get("keys", ())), set(old.get("lines", ())), set(old.get("items", ()))
+    answers = 0
+    for b, e, k in ekeys(blocks):
+        if k not in keys:
+            e["new"] = True
+            answers += e["who"] == "claude"
+    qs = [b["id"] for b in blocks if b["type"] == "item" and b["id"] not in items]
+    for b in blocks:
+        if b["type"] == "item":
+            b["new"] = b["id"] in qs
+        elif b["type"] == "md":
+            b["new"] = [i for i, _, x in mdlines(b) if x not in lines]
+    summ = sum(sec == "요약" and x not in lines for b in blocks if b["type"] == "md" for _, sec, x in mdlines(b))
+    rest = sum(sec != "요약" and x not in lines for b in blocks if b["type"] == "md" for _, sec, x in mdlines(b))
+    now = doing(brief(body)) != old.get("now")
+    labels = (["끝남"] if meta.get("status", "") in DONE and not old.get("done") else []) + \
+             (["지금 줄"] if now else ["요약"] if summ else []) + ([f"새 질문 {', '.join(qs)}"] if qs else []) + \
+             ([f"새 답 {answers}"] if answers else []) + ([f"본문 {rest}줄"] if rest else [])
+    return {"labels": labels, "now": now} if labels else None
 
 
 _stamped = {}
@@ -487,10 +666,79 @@ def stamp_all(first=False):
         f = BOARD / tid / "task.md"
         if tid.startswith("txt:") or not f.is_file():
             continue
-        m = f.stat().st_mtime
-        if _stamped.get(tid) != m:
-            _stamped[tid] = m
+        if _stamped.get(tid) != f.stat().st_mtime:
+            keep_said(f.parent)
+            fixed, n = fix_dup_ids(f.read_text(encoding="utf-8", errors="replace"))
+            if n:   # 바뀐 번호를 사용자 말 기록에 받아들인다 — 안 그러면 keep_said 가 '사라진 말'로 보고 앞 질문에 되살린다
+                write(f, fixed)
+                keep_said(f.parent, accept=True)
+                print(f"[번호] {tid}: 겹친 질문 번호 {n}개를 다음 번호로", flush=True)
+            m = _stamped[tid] = f.stat().st_mtime
             stamp(f.parent, parse(split(f.read_text(encoding="utf-8", errors="replace"))[1]), m, first)
+
+
+# ── 사용자 말 지키기 ─────────────────────────────────────────────────────────
+# 11-24 사용자 Q1=A(보드 '보드-사용자말-지키기'): 세션이 문서를 통째로 다시 쓰다 `->` 줄과 `## 메모` 칸을 날렸다(11-24 09:2x ci/cd).
+# `.said` = 마지막으로 본 사용자 말(질문 id·글)과 네 칸. 사용자 화면(/api/*)이 쓴 것은 그대로 받아들이고(자기 말은 고치고 지울 수 있다),
+# 그 밖의 쓰기(세션 Edit·Write, 맥 put, 편집기)에서 사라진 말은 원래 질문(없어졌으면 메모) 끝에, 사라진 칸은 제자리에 되돌린다.
+# 표시 `⇒ (보드) …` 는 되살린 말 *앞*에 둔다 — 뒤에 두면 마지막 말이 세션 것이 돼 '세션 답 없음'·내 차례가 꺼진다.
+SECS = ("요약", "정할 것", "알려 드릴 것", MEMO)
+_said_lock = threading.Lock()
+
+
+def said_now(text):
+    body = split(text)[1]
+    lines = body.split("\n")
+    secs = [ln[3:].strip() for ln, fz in zip(lines, fences(lines)) if not fz and ln.startswith("## ") and ln[3:].strip() in SECS]
+    # 말 단위가 아니라 줄 단위 — 이어 쓴 `->` 줄은 한 말로 묶이는데, 세션이 그 사이에 `⇒` 를 끼우면 묶음이 갈라져
+    # 아무것도 안 지웠는데 '사라졌다'로 봤다(11-24 다섯 작업에 같은 말이 두 번 — 보드 '이슈').
+    words = [[b.get("id", MEMO), ln] for b in parse(body) for e in b.get("entries", ()) if e["who"] == "me"
+             for ln in e["text"].split("\n")]
+    return {"v": 2, "secs": secs, "words": words}
+
+
+def restore(text, secs, words):
+    """사라진 칸(secs)을 다음 칸 앞(없으면 끝)에, 사라진 말 줄(words = [질문 id, 줄])을 그 질문(없으면 메모) 끝에 넣는다."""
+    lines = text.split("\n")
+    for i, s in enumerate(SECS):
+        if s in secs:
+            at = next((j for j, ln in enumerate(lines) if ln.startswith("## ") and ln[3:].strip() in SECS[i + 1:]), None)
+            if at is None:
+                while lines and not lines[-1].strip():
+                    lines.pop()
+                lines += ["", "## " + s, ""]
+            else:
+                lines[at:at] = ["## " + s, ""]
+    text = "\n".join(lines)
+    ids = {b["id"] for b in parse(split(text)[1]) if b["type"] == "item"} | {MEMO}
+    for bid in dict.fromkeys(b for b, _ in words):
+        add = ["", "⇒ (보드) 세션이 지운 사용자 말을 되살렸습니다" + ("" if bid in ids else f" — {bid} 이 없어져 메모로 옮김")]
+        add += [("-> " + t) if t else "->" for b, t in words if b == bid]
+        text = append_lines(text, bid if bid in ids else MEMO, add)
+    return text
+
+
+def keep_said(d, accept=False):
+    """사라진 사용자 말·칸을 되살리고 `.said` 를 지금 문서로 맞춘다. accept = 사용자 화면이 쓴 것(되살리지 않고 받아들임)."""
+    f, s = d / "task.md", d / ".said"
+    with _said_lock:
+        if not f.is_file():
+            return
+        text = f.read_text(encoding="utf-8", errors="replace")
+        cur = said_now(text)
+        try:
+            old = json.loads(s.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = None
+        if old and old.get("v") == 2 and not accept:   # 옛 말 단위 기록(v 없음)은 견주지 않고 새로 적기만
+            gone = collections.Counter(map(tuple, old["words"])) - collections.Counter(map(tuple, cur["words"]))
+            secs = [x for x in old["secs"] if x not in cur["secs"]]
+            if gone or secs:
+                text = restore(text, secs, [list(k) for k in gone.elements()])
+                write(f, text)
+                cur = said_now(text)
+        if cur != old:
+            write(s, json.dumps(cur, ensure_ascii=False))
 
 
 def send(d, items):
@@ -524,9 +772,13 @@ def assign(sid, title, text, bell=False):
             (d / "img").mkdir(exist_ok=True)
             os.replace(src, d / rel)
     doc = TEMPLATE.format(title=title, session=s.get("name", ""), summary="사용자가 Task Board 에서 맡김 — 메모의 할 일을 읽고 시작 전")
-    write(d / "task.md", add_answer(set_meta(set_meta(doc, "sid", sid), "from", "board"), MEMO, text))
+    doc = set_meta(set_meta(doc, "sid", sid), "from", "board")
+    if s.get("_remote"):
+        doc = set_meta(doc, "remote", s["_remote"])
+    write(d / "task.md", add_answer(doc, MEMO, text))
     if bell:
         (d / ".bell").touch()
+    mark_read(d)
     send(d, [MEMO])
     return tid
 
@@ -736,16 +988,19 @@ def chan_info():
         return _cinfo["v"]
     if IN_SERVER:
         with _chans_lock:
-            conns = [(m, c["pid"]) for m, c in _chans.items() if c["q"] is not None]
+            conns = [(m, c["pid"], _peer(c)) for m, c in _chans.items() if c["q"] is not None]
     else:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/channels", timeout=2) as r:
-                conns = [tuple(x) for x in json.load(r)]
+                conns = [(x[0], x[1], x[2] if len(x) > 2 else None) for x in json.load(r)]
         except (OSError, ValueError):
             conns = []
-    live = [(m, p, s) for m, p in conns if chan_on(p) and (s := claude_session(p))]
+    live = [(m, p, r) for m, p, r in conns if r] + [(m, p, s) for m, p, r in conns if not r and chan_on(p) and (s := claude_session(p))]
     names = {}
-    for sd in {pathlib.Path(s["_dir"]) for _, _, s in live} | {HOME / ".claude"}:
+    for _, _, r in live:
+        if r.get("_remote"):
+            names[r.get("name", "")] = names.get(r.get("name", ""), 0) + 1
+    for sd in {pathlib.Path(s["_dir"]) for _, _, s in live if s.get("_dir")} | {HOME / ".claude"}:
         for f in (sd / "sessions").glob("*.json"):
             if pathlib.Path(f"/proc/{f.stem}").exists():
                 try:
@@ -757,9 +1012,19 @@ def chan_info():
     return live, names
 
 
+def _peer(c):
+    """다른 PC 문으로 붙은 연결이면 그 세션 정보(chan_info 의 세션 자리), 이 PC 연결이면 None."""
+    return {"sessionId": c.get("sid", ""), "name": c.get("name", ""), "_remote": c["remote"]} if c.get("remote") else None
+
+
 def chan_targets(meta):
-    """이 작업을 받을 연결 — 문서의 sid 와 같은 세션, 없으면 이름이 하나뿐인 세션(같은 이름이 여럿이면 안 보낸다: 잘못 가느니 안 간다)."""
+    """이 작업을 받을 연결 — 문서의 sid 와 같은 세션, 없으면 이름이 하나뿐인 세션(같은 이름이 여럿이면 안 보낸다: 잘못 가느니 안 간다).
+    머리 `remote: <이름>` 문서는 그 다른 PC 연결에만, 없는 문서는 이 PC 연결에만 — 다른 PC 쪽이 sid·이름을 이 PC 세션 것으로 대도 못 받는다."""
     live, names = chan_info()
+    rem = meta.get("remote", "")
+    live = [x for x in live if x[2].get("_remote", "") == rem]
+    if rem:
+        names = collections.Counter(s.get("name", "") for _, _, s in live)
     sid = meta.get("sid", "")
     hit = [m for m, _, s in live if sid and s.get("sessionId") == sid]
     name = re.sub(r"\s*\[[0-9a-f]+\]\s*$", "", meta.get("session", ""))
@@ -788,19 +1053,40 @@ def claim(f):
         write(f, set_meta(text, "sid", sid))
 
 
+def chan_busy(c):
+    """그 세션이 지금 한 차례(턴)를 도는 중인가 — 그때 넣으면 Claude Code 가 'NOT from your user — 외부 채널'을 붙여 끼워 넣고
+    자동 권한 검사가 그 말을 사용자 승인으로 안 본다(12-07 #457: 일하는 중 받은 '하라고 지금'·'ㄱ' 이 세 번 막히고, 쉴 때 받은 #460 'A' 는 통과).
+    그래서 쉬는 순간까지 안 넣는다 — 새 차례로 들어가 사용자 말이 된다. 'shell' 은 쉬는데 백그라운드 셸만 도는 상태, 'waiting' 은 차례 안의 확인 창."""
+    if c.get("remote"):
+        return False   # ponytail: 다른 PC 세션 상태는 못 본다 — 거기 문이 상태를 실어 오면 그때
+    s = claude_session(c["pid"])
+    if not s:
+        return False
+    if s.get("status") in ("busy", "waiting"):
+        return True
+    # 막 넣은 말을 아직 안 집었다 — 넣은 뒤로 상태가 한 번도 안 바뀌었으면 쉬는 중이어도 기다린다. 12-07 #459: 쉬는 순간 #384·#459 를
+    # 같은 회차에 넣어 #459(Q5·Q6 'A')가 #384 차례에 끼어 막혔다. 30초 넘게 안 바뀌면(말을 못 받았다) 기다리지 않는다.
+    put = c.get("put", 0)
+    return time.time() - put < 30 and s.get("statusUpdatedAt", 0) / 1000 < put
+
+
 def _chan_put(hits, tid, content):
+    """넣은 곳 수. 일하는 중인 세션엔 안 넣는다(chan_busy) — 0 이면 부른 쪽이 들고 있다 다시 부른다(deliver 1.5초, PR 알림 회차마다)."""
     msg = {"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": {"content": content, "meta": {"task": tid}}}
     sent = 0
     with _chans_lock:
         for m in hits:
-            if _chans.get(m, {}).get("q") is not None:
+            if _chans.get(m, {}).get("q") is not None and not chan_busy(_chans[m]):
                 _chans[m]["q"].put(msg)
+                _chans[m]["put"] = time.time()
                 sent += 1
     return sent
 
 
 def deliver():
-    """안 읽힌 [보내기]를 그 작업 세션에 넣고 읽음 처리. 채널이 없는 세션 것은 그대로 둔다(board wait 가 받는다)."""
+    """안 읽힌 [보내기]를 그 작업 세션에 넣고 읽음 처리. 채널이 없는 세션 것은 그대로 둔다(board wait 가 받는다).
+    한 세션에 갈 것이 여럿이면 한 덩어리로 넣는다 — 따로 넣으면 둘째부터 첫째 차례 도중에 들어가 승인으로 안 쳐진다(12-07 #459)."""
+    by = {}   # 연결 → [(작업, 폴더, 글)]
     for tid in all_ids():
         if tid.startswith("txt:"):
             continue
@@ -809,11 +1095,19 @@ def deliver():
             if not unread(d):
                 continue
             hits = chan_targets(split(f.read_text(encoding="utf-8", errors="replace"))[0])
-            if hits and (sent := _chan_put(hits, tid, report_text(tid, d, channel=True))):
-                (d / ".seen").write_text(now(), encoding="utf-8")
-                print(f"[채널] {tid} → {sent}곳", flush=True)
+            text = report_text(tid, d, channel=True) if hits else ""
+            for m in hits:
+                by.setdefault(m, []).append((tid, d, text))
         except (KeyError, OSError, ValueError) as e:
             print(f"[채널] {tid}: {e}", flush=True)
+    got = {}
+    for m, xs in by.items():
+        if _chan_put([m], ",".join(t for t, _, _ in xs), "\n\n".join(x for _, _, x in xs)):
+            for tid, d, _ in xs:
+                got[tid] = (d, got.get(tid, (d, 0))[1] + 1)
+    for tid, (d, n) in got.items():
+        (d / ".seen").write_text(now(), encoding="utf-8")
+        print(f"[채널] {tid} → {n}곳", flush=True)
 
 
 def chan_loop(interval=1.5):
@@ -825,10 +1119,246 @@ def chan_loop(interval=1.5):
             watch_done()
             ring_done()
             with _chans_lock:
-                for m in [m for m, c in _chans.items() if c["q"] is None and not pathlib.Path(f"/proc/{c['pid']}").exists()]:
+                for m in [m for m, c in _chans.items() if c["q"] is None and (
+                        time.time() - c.get("at", 0) > 60 if c.get("remote") else not pathlib.Path(f"/proc/{c['pid']}").exists())]:
                     del _chans[m]
         except Exception as e:   # 이 줄이 죽으면 [보내기]가 다시 아무에게도 안 간다
             print(f"[채널] {e!r}", flush=True)
+
+
+# ── PR 지켜보기 ──────────────────────────────────────────────────────────────
+# 12-07 사용자(#452): 작업에서 올린 PR 번호·상태를 보드에서 보고, 충돌·검사 실패·AI 리뷰 결과(통과여도)·머지가 나면 세션이 대응하게.
+# 묶기(작업 폴더 `.prs`, 한 줄에 하나): PR 만들기 뒤 훅(`board pr-hook`) · `board say --pr` · 진행 중 문서의 'PR #N'(내가 연 열린 PR 중
+# 아직 어느 작업에도 안 묶인 것). 상태는 `.prs.json`(서버만 씀), 바뀌면 그 작업 세션에 채널로 '(보드 자동 알림)'.
+PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+PR_REF = re.compile(r"(?:\bPR\s*#|/pull/)(\d{2,6})\b")
+PR_REPO = CFG.get("BOARD_PR_REPO", "")   # 번호만 적힌 PR 의 저장소(owner/repo) — 없으면 번호만으론 안 묶는다
+PR_EVERY = 120
+PR_JQ = ('.author.login as $a | {n: .number, title: .title, url: .url, state: .state, sha: .headRefOid, conflict: (.mergeable == "CONFLICTING"),'
+         ' checks: [.statusCheckRollup[]? | {name: (.name // .context), st: (if (.conclusion // "") != "" then .conclusion else (.state // .status) end)}],'
+         ' talk: (([.comments[]? | select(.author.login != "github-actions" and .author.login != $a)] | length)'
+         ' + ([.reviews[]? | select(.author.login != "github-actions" and .author.login != $a)] | length))}')
+FAIL = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+OKS = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+
+
+def pr_key(s):
+    """'1724' · '#1724' · 'owner/repo#1724' · PR 주소 → 'owner/repo#1724'."""
+    s = s.strip()
+    if m := PR_URL.search(s):
+        return f"{m.group(1)}#{m.group(2)}"
+    repo, _, n = s.rpartition("#")
+    if not n.isdigit():
+        raise ValueError(f"PR 번호가 아닙니다: {s}")
+    if not (repo or PR_REPO):
+        raise ValueError(f"저장소를 모릅니다 — owner/repo#{n} 로 쓰거나 설정에 BOARD_PR_REPO")
+    return f"{repo or PR_REPO}#{n}"
+
+
+def prs(d):
+    f = d / ".prs"
+    return list(dict.fromkeys(f.read_text(encoding="utf-8").split())) if f.is_file() else []
+
+
+def pr_bind(d, keys, move=True):
+    """작업(d)에 PR 을 묶는다. move = 다른 작업에 묶여 있으면 거기서 뺀다(한 PR 은 한 작업 — 두 세션이 같은 PR 을 고치지 않게)."""
+    if move:
+        for tid in all_ids():
+            o = BOARD / tid
+            if not tid.startswith("txt:") and o != d and set(keys) & set(prs(o)):
+                pr_unbind(o, keys)
+    (d / ".prs").write_text("\n".join(dict.fromkeys(prs(d) + keys)) + "\n", encoding="utf-8")
+
+
+def pr_unbind(d, keys):
+    (d / ".prs").write_text("".join(k + "\n" for k in prs(d) if k not in keys), encoding="utf-8")
+
+
+def pr_state(d):
+    try:
+        return json.loads((d / ".prs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def open_prs(d):
+    """아직 열린 묶인 PR. 보드가 본 상태가 OPEN(아직 못 봤으면 열린 것)이면 gh 로 한 번 더 본다 — 방금 머지됐을 수 있다."""
+    st, out = pr_state(d), []
+    for k in prs(d):
+        if st.get(k, {}).get("state", "OPEN") == "OPEN":
+            repo, _, n = k.rpartition("#")
+            if (gh("pr", "view", n, "-R", repo, "--json", "state", "--jq", ".state") or "OPEN").strip() == "OPEN":
+                out.append(k)
+    return out
+
+
+def not_done(d):
+    """12-07 #476 Q1=A(사용자 '왜 끝냈어? 아직 머지전인데', 12-04): 묶인 PR 이 열려 있으면 세션은 못 닫는다 — 머지·닫힘 알림이 오면 정리하고 닫는다.
+    사용자 화면의 [끝]은 막지 않는다."""
+    return " ".join("#" + k.rpartition("#")[2] for k in open_prs(d)) if d is not None else ""
+
+
+def pr_view(d):
+    """화면용 — 묶인 PR 마다 마지막으로 본 상태(아직 못 봤으면 key 만)."""
+    st = pr_state(d)
+    return [{"key": k} | st.get(k, {}) for k in prs(d)]
+
+
+def gh(*args):
+    try:
+        r = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=40)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def pr_fetch(key):
+    repo, n = key.rsplit("#", 1)
+    out = gh("pr", "view", n, "-R", repo, "--json", "number,title,url,state,author,mergeable,headRefOid,statusCheckRollup,comments,reviews", "--jq", PR_JQ)
+    try:
+        p = json.loads(out) if out else None
+    except ValueError:
+        return None
+    if p:
+        ch = p.pop("checks")
+        rv = next((c["st"] for c in ch if c["name"] == "review"), None)
+        p |= {"fail": [c["name"] for c in ch if c["st"] in FAIL and c["name"] != "review"],
+              "run": [c["name"] for c in ch if c["st"] not in FAIL | OKS],
+              "review": None if rv in (None, "SKIPPED", "NEUTRAL") else "ok" if rv == "SUCCESS" else "fail" if rv in FAIL else "run"}   # 건너뜀 = test 가 깨져 리뷰가 안 돈 것
+    return p
+
+
+def pr_events(old, new):
+    """직전 상태(old, 처음이면 None) → new 에서 세션이 손볼 것. 처음 볼 땐 지금 막힌 것(충돌·실패)만."""
+    if new["state"] != "OPEN":
+        return ["머지됨" if new["state"] == "MERGED" else "닫힘(머지 안 됨)"] if old and old.get("state") == "OPEN" else []
+    first, old = old is None, old or {}
+    same = old.get("sha") == new["sha"]
+    ev = ["충돌 남"] if new["conflict"] and not old.get("conflict") else []
+    if fail := [c for c in new["fail"] if not (same and c in old.get("fail", []))]:
+        ev.append("검사 실패: " + ", ".join(fail))
+    if not first and new["review"] in ("ok", "fail") and not (same and old.get("review") == new["review"]):
+        ev.append("AI 리뷰 나옴: " + ("통과" if new["review"] == "ok" else "수정 요청"))
+    if not first and new["talk"] > old.get("talk", 0):
+        ev.append(f"사람 댓글·리뷰 {new['talk'] - old.get('talk', 0)}개 새로")
+    return ev
+
+
+def pr_note(tid, key, p, ev):
+    todo = ("브랜치·워크트리를 정리하고(pr-cycle) 이 작업에 남은 게 없으면 board done." if ev[0] == "머지됨" else
+            "pr-cycle 대로 확인하고 대응한다 — 충돌은 develop 에 맞춰 풀고, 검사 실패는 로그로 원인을 찾아 고치고, AI 리뷰는 통과여도 지적을 끝까지 읽어 "
+            "문제될 것이 있는지 판단한다. 고칠 것은 고쳐 push, 새 결정이 필요하면 이 작업에 질문으로.")
+    return (f"(보드 자동 알림 — 사용자가 보낸 말이 아니다) Task Board #{no_of(tid)} {tid} 의 PR {key}「{p.get('title', '')[:60]}」: "
+            + " · ".join(ev) + f"\n→ {todo} 한 일은 board say {no_of(tid)} 로 남긴다.\n{p.get('url', '')}")
+
+
+def pr_resend(tid, key, p, meta):
+    """못 받은 알림(그때 듣는 세션이 없었음)은 세션이 다시 붙을 때까지 회차마다 다시 보낸다 — 세션이 꺼져 있었다고 PR 문제가 묻히지 않게(12-07 #452)"""
+    n = p.get("note")
+    if not n or n.get("sent"):
+        return False
+    sent = _chan_put(chan_targets(meta), tid, pr_note(tid, key, p, n["ev"] + [f"({n['at']} 에 난 일 — 그때 세션이 꺼져 있었거나 일하는 중이라 지금 넣음)"]))
+    if sent:
+        n["sent"] = sent
+        print(f"[PR] {tid} {key}: 못 받은 알림 다시 → 세션 {sent}곳", flush=True)
+    return bool(sent)
+
+
+_pr_ambig = set()
+
+
+def pr_poll():
+    owned, docs = {}, []
+    for tid in all_ids():
+        d = BOARD / tid
+        if tid.startswith("txt:") or not (d / "task.md").is_file():
+            continue
+        meta, body = split((d / "task.md").read_text(encoding="utf-8", errors="replace"))
+        docs.append((tid, d, meta, body))
+        for k in prs(d):
+            owned.setdefault(k, tid)
+    out = PR_REPO and gh("pr", "list", "-R", PR_REPO, "--author", "@me", "--state", "open", "--json", "number", "--jq", "[.[].number]")
+    mine = set(json.loads(out)) if out else set()
+    # 문서에 적힌 'PR #N' 자동 묶기 — 훅이 없던 세션·손으로 올린 PR 도 지켜보게. 진행 중 문서가 끝난 문서보다 먼저(PR 올리고
+    # 바로 board done 한 작업도 잡게), 같은 급에 둘 이상이면 안 묶는다 — 12-07 실측 PR 60개 중 12개가 여러 작업에 적혀 있었고
+    # 이름순으로 고르면 남의 작업(예: 충돌 풀기 작업)으로 알림이 간다. 그때는 그 세션의 `say --pr`·PR 만들기 훅이 묶는다.
+    refs = {}
+    for tid, d, meta, body in docs if mine else ():
+        for n in dict.fromkeys(PR_REF.findall(body)):
+            k = f"{PR_REPO}#{n}"
+            if int(n) in mine and k not in owned:
+                refs.setdefault(k, []).append((meta.get("status", "") in DONE, tid, d))
+    for k, cands in refs.items():
+        top = [c for c in cands if c[0] == min(c[0] for c in cands)]
+        if len(top) == 1:
+            pr_bind(top[0][2], [k], move=False)
+            owned[k] = top[0][1]
+            print(f"[PR] {top[0][1]}: 문서에서 {k} 묶음", flush=True)
+        elif k not in _pr_ambig:
+            _pr_ambig.add(k)
+            print(f"[PR] {k}: 여러 작업({', '.join(c[1] for c in top)})에 적혀 있어 안 묶음", flush=True)
+    for tid, d, meta, body in docs:
+        keys = prs(d)
+        if not keys:
+            continue
+        st, changed = pr_state(d), False
+        for k in keys:
+            old = st.get(k)
+            if old and old.get("state") != "OPEN":
+                changed |= pr_resend(tid, k, old, meta)
+                continue
+            new = pr_fetch(k)
+            if not new:
+                continue
+            ev = pr_events(old, new)
+            if ev:
+                sent = _chan_put(chan_targets(meta), tid, pr_note(tid, k, new, ev))
+                new["note"] = {"at": now(), "ev": ev, "sent": sent}
+                print(f"[PR] {tid} {k}: {' · '.join(ev)} → 세션 {sent}곳", flush=True)
+            elif old and old.get("note"):
+                new["note"] = dict(old["note"])
+                pr_resend(tid, k, new, meta)
+            if new != old:
+                st[k], changed = new, True
+        if changed:
+            write(d / ".prs.json", json.dumps(st, ensure_ascii=False))
+
+
+def pr_loop():
+    while True:
+        try:
+            pr_poll()
+        except Exception as e:   # 한 번 실패로 지켜보기가 멈추지 않게
+            print(f"[PR] {e!r}", flush=True)
+        time.sleep(PR_EVERY)
+
+
+def cmd_pr_hook(a):
+    """PostToolUse(Bash) 훅 — PR 만들기가 찍은 PR 주소를 이 세션의 진행 중 작업(가장 최근에 고친 것)에 묶는다."""
+    try:
+        ev = json.load(sys.stdin)
+    except ValueError:
+        return
+    if "gh pr create" not in str((ev.get("tool_input") or {}).get("command", "")):
+        return
+    keys = sorted({f"{m.group(1)}#{m.group(2)}" for m in PR_URL.finditer(json.dumps(ev.get("tool_response"), ensure_ascii=False))})
+    if not keys:
+        return
+    sid, mine = ev.get("session_id", ""), []
+    for tid in all_ids():
+        f = BOARD / tid / "task.md"
+        if not tid.startswith("txt:") and f.is_file():
+            meta = split(f.read_text(encoding="utf-8", errors="replace"))[0]
+            if sid and meta.get("sid") == sid and meta.get("status", "") not in DONE:
+                mine.append((f.stat().st_mtime, tid))
+    if mine:
+        tid = max(mine)[1]
+        pr_bind(BOARD / tid, keys)
+        msg = (f"보드: PR {', '.join(keys)} 을 Task Board #{no_of(tid)} {tid} 에 묶었다 — 충돌·검사·AI 리뷰·머지를 보드가 지켜보고 바뀌면 이 세션에 알린다."
+               f" 다른 작업 것이면 `board say <그 번호> --pr <N>`(옮겨 묶임).")
+    else:
+        msg = f"보드: PR {', '.join(keys)} 을 묶을 진행 중 작업이 이 세션에 없다 — `board say <번호> --pr <N>` 로 묶어야 보드가 상태를 지켜본다."
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": msg}}, ensure_ascii=False))
 
 
 # ── 서버 ─────────────────────────────────────────────────────────────────────
@@ -892,6 +1422,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """밖에서 보는 문(BOARD_PUBLIC_PORT)으로 온 요청인가 — 그 문은 Cloudflare 터널만 붙는다(127.0.0.1 에만 연다)."""
         return getattr(self.server, "public", False)
 
+    def remote(self):
+        """다른 PC 문(BOARD_REMOTE_PORT)으로 온 요청인가 — 그 PC 로 SSH 역방향 터널이 붙는다(127.0.0.1 에만 연다)."""
+        return getattr(self.server, "remote", False)
+
     def ip(self):
         return (self.headers.get("Cf-Connecting-Ip") if self.public() else None) or self.client_address[0]
 
@@ -908,7 +1442,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def gate(self, path):
         """이 PC 문(BOARD_PORT, 127.0.0.1 만)은 그대로. 밖의 문은 슬랙 코드로 로그인한 기기만, 채널(/mcp)은 로그인해도 안 된다 —
-        [보내기]가 세션 15개에 '사용자 말'로 들어가고 세션은 이 PC 에서 명령을 실행한다."""
+        [보내기]가 세션 15개에 '사용자 말'로 들어가고 세션은 이 PC 에서 명령을 실행한다.
+        다른 PC 문은 토큰(Bearer)이 맞는 요청만, 그리고 채널(/mcp)과 /remote/ 만 — 그 PC 엔 CI 러너 같은 다른 것도 돌아서
+        자기 문서(머리 remote: <이름>) 밖은 못 보고, [보내기]·남의 문서·목록 전체는 없다."""
+        if self.remote():
+            auth = self.headers.get("Authorization") or ""
+            r = remotes().get(hashlib.sha256(auth[7:].encode()).hexdigest()) if auth.startswith("Bearer ") else None
+            if not r or not (path == "/mcp" or path.startswith("/remote/")):
+                self.reply({"error": "다른 PC 문 — 토큰이 맞는 /mcp·/remote/ 요청만"}, code=403)
+                return False
+            self.rname = r["name"]
+            return True
+        if path.startswith("/remote/"):
+            self.reply({"error": "다른 PC 문에서만"}, code=403)
+            return False
         if not self.public():
             # 이 PC 문도 브라우저로 연 다른 사이트가 두드릴 수 있다 — text/plain POST 는 미리 묻기(preflight) 없이 오고 서버는 본문을 JSON 으로 읽는다.
             # 그러면 아무 웹페이지가 [보내기]로 세션에 '사용자 말'을 넣는다(11-12 점검). 주소(Host)가 이 PC 이름이 아니면(DNS 리바인딩) 막고,
@@ -997,7 +1544,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError:
                 pid = 0
             with _chans_lock:
-                _chans[sid] = {"pid": pid, "q": None}
+                _chans[sid] = {"pid": pid, "q": None} | self.peer_info()
             hdr["Mcp-Session-Id"] = sid
             # 2026-07-28 판(modern)은 서버가 먼저 보낼 길이 없어 Claude Code 가 채널을 안 붙인다 — 그 전 판으로 답한다
             out = {"protocolVersion": "2025-06-18", "capabilities": {"experimental": {"claude/channel": {}}},
@@ -1009,6 +1556,69 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out = {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"없는 메서드: {m}"}}
         self.reply(out, headers=hdr)
 
+    def peer_info(self):
+        """다른 PC 연결이면 그쪽 세션 — 토큰의 이름 + 그 PC 의 board channel-headers 가 보낸 세션 id·이름."""
+        if not self.remote():
+            return {}
+        return {"remote": self.rname, "sid": self.headers.get("X-Board-Sid", ""), "name": self.headers.get("X-Board-Name", ""), "at": time.time()}
+
+    def own(self, tid):
+        """다른 PC 문: 그 이름의 문서(머리 remote: <이름>)만."""
+        f, d = resolve(tid)
+        if d is None or split(f.read_text(encoding="utf-8", errors="replace"))[0].get("remote") != self.rname:
+            raise KeyError(tid)
+        return f, d
+
+    def remote_get(self, path, q):
+        if path == "/remote/list":
+            mine = [t for t in all_ids() if not t.startswith("txt:") and self.owns(t)]
+            return self.reply([{k: s.get(k) for k in ("id", "no", "title", "status", "mine", "now")} for s in map(summary, mine)])
+        f, d = self.own(q["id"])
+        if path == "/remote/raw":
+            return self.reply({"text": f.read_text(encoding="utf-8"), "mtime": f.stat().st_mtime})
+        if path == "/remote/file":
+            g = (d / q["path"]).resolve()
+            if d.resolve() in g.parents and g.is_file():
+                return self.reply(g.read_bytes(), "application/octet-stream")
+        raise KeyError(path)
+
+    def owns(self, tid):
+        try:
+            return bool(self.own(tid))
+        except (KeyError, OSError):
+            return False
+
+    def remote_post(self, path, b):
+        if path == "/remote/new":
+            tid = str(b.get("id", ""))
+            if not re.fullmatch(r"[\w-]{1,80}", tid):
+                raise ValueError("작업 이름은 글자·숫자·- 만(80자까지)")
+            d = BOARD / tid
+            if (d / "task.md").exists():
+                return self.reply({"error": f"이미 있습니다: {tid}"}, code=409)
+            d.mkdir(parents=True, exist_ok=True)
+            doc = TEMPLATE.format(title=" ".join(str(b.get("title", "")).split())[:120] or tid,
+                                  session=b.get("session") or self.rname, summary=b.get("summary") or "막 시작함")
+            if b.get("sid"):
+                doc = set_meta(doc, "sid", b["sid"])
+            write(d / "task.md", set_meta(doc, "remote", self.rname))
+            return self.reply({"id": tid, "url": url(tid), "public": url(tid, True) if PUBLIC_URL else ""})
+        f, d = self.own(b["id"])
+        text = f.read_text(encoding="utf-8")
+        if path == "/remote/raw":
+            if f.stat().st_mtime != b.get("mtime"):
+                return self.reply({"error": "그사이 문서가 바뀌었습니다(사용자가 썼을 수 있음) — board pull 뒤 다시 고쳐 주세요"}, code=409)
+            new = set_meta(str(b["text"]), "remote", self.rname)   # 다른 이름으로 바꿔 남의 연결로 보내지 못하게
+            if b.get("sid"):   # 그 PC 세션을 다시 띄우면 id 가 바뀐다 — 올린 세션 것으로(이 PC 의 claim 과 같다)
+                new = set_meta(new, "sid", str(b["sid"]))
+        elif path == "/remote/status":
+            new = set_meta(text, "status", "끝" if b.get("done") else "진행 중")
+        else:
+            raise KeyError(path)
+        if new != text:
+            write(f, new)
+        return self.reply({"mtime": f.stat().st_mtime})
+
     def mcp_stream(self):
         """서버 → 세션 스트림(SSE). 연결마다 스레드 하나가 큐를 기다린다 — 세션 쪽 프로세스는 없다."""
         sid = self.headers.get("Mcp-Session-Id", "")
@@ -1018,7 +1628,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pid = 0
         with _chans_lock:
             c = _chans.get(sid)
-            if c is None and sid and pid > 0 and pathlib.Path(f"/proc/{pid}").exists():
+            if c is None and sid and self.remote() and self.headers.get("X-Board-Sid"):
+                c = _chans[sid] = {"pid": 0, "q": None} | self.peer_info()
+                print(f"[채널] 다시 붙음 {c['remote']} {c['name']}", flush=True)
+            elif c is None and sid and pid > 0 and pathlib.Path(f"/proc/{pid}").exists():
                 # 서버가 다시 켜진 뒤 세션이 옛 세션 id 로 스트림만 다시 연다 — 404 를 주면 Claude Code 는 두 번 해 보고 포기한다
                 # ("SSE GET-stream reconnection exhausted", 11-09 install.sh 재시작에 15곳 전부 끊김). 머리글의 pid 로 받아 준다.
                 c = _chans[sid] = {"pid": pid, "q": None}
@@ -1062,9 +1675,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if u.path == "/mcp":
                 return self.mcp_stream()
+            if self.remote():
+                return self.remote_get(u.path, q)
             if u.path == "/api/channels":
                 with _chans_lock:
-                    return self.reply([[m, c["pid"]] for m, c in _chans.items() if c["q"] is not None])
+                    return self.reply([[m, c["pid"], _peer(c)] for m, c in _chans.items() if c["q"] is not None])
             if u.path in ("/", "/index.html"):
                 return self.reply((WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/sessions":   # [＋ 새 작업] 에서 고를 세션 — 채널로 지금 깨울 수 있는 것만
@@ -1114,6 +1729,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if u.path == "/mcp":
                 return self.mcp_post(raw)
+            if self.remote():
+                return self.remote_post(u.path, json.loads(raw or b"{}"))
             if u.path == "/api/logout-all":
                 with _auth_lock:
                     _save_logins({})
@@ -1138,12 +1755,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.hidden(tid):
                 raise KeyError(tid)
             f, d = resolve(tid)
+            if d is not None:   # 세션이 방금 지운 말이 있으면 사용자 글을 얹기 전에 먼저 되살린다(안 그러면 아래 accept 가 지운 채로 받아들인다)
+                keep_said(d)
             text = f.read_text(encoding="utf-8", errors="replace")
             if u.path == "/api/bell":
                 if d is None:
                     raise KeyError("txt 문서엔 🔔 가 없습니다")
                 (d / ".bell").touch() if body.get("on") else (d / ".bell").unlink(missing_ok=True)
                 return self.reply(detail(tid))
+            if u.path == "/api/read":   # 사용자가 작업을 열어 봤다
+                d and mark_read(d)
+                return self.reply({"ok": True})
             if u.path == "/api/raw":
                 if f.stat().st_mtime != body.get("mtime"):
                     return self.reply({"error": "그사이 문서가 바뀌었습니다 — 다시 불러온 뒤 고쳐 주세요"}, code=409)
@@ -1158,6 +1780,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply({"error": "txt 문서는 원문 편집만 됩니다"}, code=400)
             if new != text:
                 write(f, new)
+            if d is not None:   # 사용자가 이 화면에서 쓴 것 — 자기 글을 '새'로 보이지 않게, 고치거나 지운 자기 말은 그대로 받아들인다
+                mark_read(d)
+                keep_said(d, accept=True)
             if body.get("send") and d is not None:
                 send(d, [body.get("item") or MEMO])
             return self.reply(detail(tid))
@@ -1170,16 +1795,27 @@ def serve():
     IN_SERVER = True
     BOARD.mkdir(parents=True, exist_ok=True)
     stamp_all(first=True)
+    if not (BOARD / ".readbase").exists():   # 읽음 표시 첫 시작 — 있던 작업이 한꺼번에 '새'로 뜨지 않게 지금 것을 읽은 것으로
+        for tid in all_ids():
+            if not tid.startswith("txt:"):
+                mark_read(BOARD / tid)
+        (BOARD / ".readbase").touch()
     watch_done(first=True)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=chan_loop, daemon=True).start()
     threading.Thread(target=pop_loop, daemon=True).start()
+    threading.Thread(target=pr_loop, daemon=True).start()
     msg = f"Task Board: http://localhost:{PORT}  (문서 {BOARD})"
     if SLACK_TOKEN and (SLACK_EMAIL or SLACK_USER):   # 밖의 문 — 슬랙 로그인이 없으면 열지 않는다(열어도 아무도 못 들어오지만)
         pub = http.server.ThreadingHTTPServer(("127.0.0.1", PUBLIC_PORT), Handler)
         pub.public = True
         threading.Thread(target=pub.serve_forever, daemon=True).start()
         msg += f" · 밖의 문 127.0.0.1:{PUBLIC_PORT}" + (f" → {PUBLIC_URL}" if PUBLIC_URL else "") + " (슬랙 코드 로그인)"
+    if remotes():
+        rem = http.server.ThreadingHTTPServer(("127.0.0.1", REMOTE_PORT), Handler)
+        rem.remote = True
+        threading.Thread(target=rem.serve_forever, daemon=True).start()
+        msg += f" · 다른 PC 문 127.0.0.1:{REMOTE_PORT} ({', '.join(sorted(r['name'] for r in remotes().values()))})"
     print(msg, flush=True)
     srv.serve_forever()
 
@@ -1202,6 +1838,31 @@ status: 진행 중
 """
 
 
+def remotes():
+    try:
+        return json.loads(REMOTES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def cmd_remote(a):
+    """다른 PC 세션의 문 — 토큰은 파일로만 낸다(화면·기록에 안 남게). 서버를 다시 켜야 문이 열린다."""
+    v = {k: r for k, r in remotes().items() if r.get("name") != a.name}
+    if a.op == "add":
+        if not a.out:
+            sys.exit("--out <파일> 이 필요합니다 — 토큰을 화면에 찍지 않습니다")
+        tok = secrets.token_urlsafe(32)
+        v[hashlib.sha256(tok.encode()).hexdigest()] = {"name": a.name, "at": now()}
+        out = pathlib.Path(a.out)
+        out.write_text(f"BOARD_REMOTE_URL=http://127.0.0.1:{REMOTE_PORT}\nBOARD_REMOTE_TOKEN={tok}\nBOARD_VIEW_URL={PUBLIC_URL or url()}\n", encoding="utf-8")
+        out.chmod(0o600)
+    REMOTES.parent.mkdir(parents=True, exist_ok=True)
+    write(REMOTES, json.dumps(v, ensure_ascii=False, indent=1))
+    REMOTES.chmod(0o600)
+    print(f"{a.op} {a.name}" + (f" — 그 PC 의 ~/.config/board/remote.env 로 옮길 것: {a.out}" if a.op == "add" else "")
+          + "\n다른 PC 문을 열거나 닫으려면 서버를 다시 켠다(systemctl --user restart board)")
+
+
 def url(tid="", public=False):
     base = PUBLIC_URL if public and PUBLIC_URL else f"http://localhost:{PORT}"
     return base + "/" + (("#" + urllib.parse.quote(tid)) if tid else "")
@@ -1216,24 +1877,47 @@ def cmd_new(a):
     d.mkdir(parents=True, exist_ok=True)
     write(d / "task.md", TEMPLATE.format(title=a.title, session=a.session, summary=a.summary or "막 시작함"))
     claim(d / "task.md")
-    print(f"{d / 'task.md'}\n{url(a.task)}\n{wait_hint([a.task])}")
+    print(f"{d / 'task.md'}\n{url(a.task)}\n작업 번호 #{no_of(a.task)} — 채팅 한 줄도 'Task Board #{no_of(a.task)} …' 로\n{wait_hint([a.task])}")
+
+
+def picked(b, ans):
+    """답이 'A'·'ㅇㅋ' 뿐이면 배달 글에 무엇을 골랐는지가 없어 자동 권한 검사가 승인으로 못 본다(12-07 #474: #460 'A' 다음 고치기가
+    막힘) — 고른 선택지 글을 같이 싣는다. 사용자는 화면에서 그 선택지를 보고 골랐다."""
+    cs = b.get("choices") or []
+    m = re.match(r"\s*([A-Za-z])(?![A-Za-z])", ans)
+    c = next((c for c in cs if m and c["key"] == m.group(1).upper()), None) or \
+        (next((c for c in cs if c["rec"]), None) if re.match(r"\s*(ㅇㅋ|ㄱ|ok|오케이|좋아|추천)", ans, re.I) else None)
+    return f"\n    (고른 것 {c['key']}: {c['text'][:300]})" if c else ""
 
 
 def report_text(tid, d, channel=False):
     info = json.loads((d / ".sent").read_text(encoding="utf-8"))
-    out = [f"[보냄 {info.get('at', '')}] {tid} — {d / 'task.md'}"]
     meta, body = split((d / "task.md").read_text(encoding="utf-8"))
+    where = f"board pull {tid} 로 받아 고치고 board put {tid}" if meta.get("remote") else d / "task.md"
+    no = no_of(tid)
+    out = [f"[보냄 {info.get('at', '')}] {'#%s ' % no if no else ''}{tid} — {where}"]
     blocks = parse(body)
+    stop = re.search(r"^지금:\s*(⛔.*)$", brief(body), re.M)   # 막혀 승인을 기다리는 일 — 사용자는 이 줄을 보고 답한다(12-07 #474)
+    if stop:
+        out.append(f"  (보낼 때 화면 맨 위에 있던 지금 줄: {stop.group(1)[:400]})")
     if meta.get("from") == "board" and not any(e["who"] == "claude" for b in blocks if b["type"] == "memo" for e in b["entries"]):
         out.append("  (새 작업 — 사용자가 Task Board 에서 이 세션에 맡겼다. 메모의 할 일을 일로 받아 시작한다: 요약 `지금:` 을 고치고,"
-                   " 진행·물을 것·결과는 이 문서에, 메모엔 ⇒ 로 '받았다' 한 줄. 끝나면 board done)")
+                   " 진행·물을 것·결과는 이 문서에, 메모엔 ⇒ 로 '받았다' 한 줄. 끝나면 board done — 둘 다 board say 한 번으로 된다)")
     for b in blocks:
         if b["type"] == "item" and b["turn"] == "claude":
-            out.append(f"  {b['id']}. {b['title']}\n    -> " + b["entries"][-1]["text"].replace("\n", "\n    -> "))
-        if b["type"] == "memo" and MEMO in info.get("items", []) and b["entries"] and b["entries"][-1]["who"] == "me":
-            out.append("  메모:\n    -> " + b["entries"][-1]["text"].replace("\n", "\n    -> "))
-    out.append("→ task.md 를 다시 읽고 질문마다 ⇒ 로 반영(결정된 건 [v])."
-               + (" 채널로 받았으니 board wait 는 걸지 않는다." if channel else " 그리고 board wait 를 다시 건다."))
+            ans = b["entries"][-1]["text"]
+            out.append(f"  {b['id']}. {b['title']}\n    -> " + ans.replace("\n", "\n    -> ") + picked(b, ans))
+        if b["type"] == "memo" and b["entries"] and b["entries"][-1]["who"] == "me":
+            head = "메모:" if MEMO in info.get("items", []) else "메모(전에 보낸 것 — 아직 ⇒ 답 없음):"
+            out.append(f"  {head}\n    -> " + b["entries"][-1]["text"].replace("\n", "\n    -> "))
+    if meta.get("remote"):
+        out.append("→ task.md 를 다시 읽고 질문마다 ⇒ 로 반영(결정된 건 [v])."
+                   " 메모는 '## 메모' 칸의 그 말 바로 아래에 ⇒ 로 답한다 — '알려 드릴 것'·채팅에 대신 쓰지 않는다."
+                   " 문서는 통째로 다시 쓰지 말고 고칠 곳만 Edit 한다(-> 줄과 '## 메모' 칸은 지우지 않는다).")
+    else:   # 사용자 말은 위에 다 있다 — 다시 읽고 단계마다 Edit 하면 요청마다 대화 전체를 다시 읽는다(11-25)
+        out.append(f"→ 반영은 board say {no or tid} 한 번으로(--now · --answer Q1 \"…\" · --decide Q1 · --memo \"…\" · --report · --ask · --done)."
+                   " 문서는 앞 내용이 필요할 때만 읽는다. 메모 답은 --memo(그 메모 아래) — '알려 드릴 것'·채팅에 대신 쓰지 않는다.")
+    out[-1] += " 채널로 받았으니 board wait 는 걸지 않는다." if channel else " 그리고 board wait 를 다시 건다."
     return "\n".join(out)
 
 
@@ -1270,8 +1954,140 @@ def cmd_wait(a):
 
 def cmd_done(a):
     f, d = resolve(a.task)
+    if nums := not_done(d):
+        sys.exit(f"끝 안 함: PR {nums} 이 아직 열려 있다 — 머지·닫힘을 보드가 이 세션에 알린다. 그때 정리하고 닫는다(이 작업과 상관없는 PR 이면 board say --unpr).")
     write(f, set_meta(f.read_text(encoding="utf-8"), "status", "끝"))
-    print(f"끝으로 표시: {a.task}")
+    print(f"끝으로 표시: #{no_of(a.task)} {a.task}")
+
+
+def _sec(lines, name):
+    """## <name> 칸의 (머리 줄, 다음 ## 칸 줄) — 없으면 (None, None). ### 질문은 칸 안이다."""
+    fz = fences(lines)
+    s = next((i for i, l in enumerate(lines) if not fz[i] and l.startswith("## ") and l[3:].strip() == name), None)
+    if s is None:
+        return None, None
+    return s, next((j for j in range(s + 1, len(lines)) if not fz[j] and re.match(r"#{1,2}\s", lines[j])), len(lines))
+
+
+def add_to_sec(text, name, new, top):
+    """줄들을 칸 맨 위(top) 또는 끝(꼬리 빈 줄 앞)에 넣는다 — 칸이 없으면 SECS 순서 자리에 만든다."""
+    lines = text.split("\n")
+    s, e = _sec(lines, name)
+    if s is None:
+        later = [_sec(lines, n)[0] for n in SECS[SECS.index(name) + 1:]]
+        at = min([i for i in later if i is not None], default=None)
+        if at is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            return "\n".join(lines + ["", "## " + name] + new + [""])
+        lines[at:at] = ["## " + name] + new + [""]
+        return "\n".join(lines)
+    if top:
+        lines[s + 1:s + 1] = new
+    else:
+        k = e
+        while k > s + 1 and not lines[k - 1].strip():
+            k -= 1
+        lines[k:k] = ([""] if k > s + 1 else []) + new + ([""] if k == e else [])
+    return "\n".join(lines)
+
+
+def set_now(text, line):
+    """## 요약 의 `지금:` 줄을 바꾼다(없으면 칸 맨 위에)."""
+    line = line if line.startswith("지금:") else "지금: " + line
+    lines = text.split("\n")
+    s, e = _sec(lines, "요약")
+    i = None if s is None else next((j for j in range(s + 1, e) if lines[j].startswith("지금:")), None)
+    if i is None:
+        return add_to_sec(text, "요약", [line], top=True)
+    lines[i] = line
+    return "\n".join(lines)
+
+
+def say_lines(t):
+    """세션 말 → `⇒ 첫 줄` + 빈 줄 없이 이어지는 줄(화면이 한 말로 읽는다)."""
+    ls = [l for l in t.strip().split("\n") if l.strip()]
+    return ["⇒ " + ls[0]] + ls[1:] if ls else []
+
+
+# 12-07 #472: 메모 답이 "(아래 '알려 드릴 것')" 이라 쓰는데 메모는 화면 맨 아래라 실은 위다(문서 44곳). 세션이 기억하지 않아도
+# say 가 쓰는 칸 기준(SECS 순서)으로 위·아래를 고친다. 같은 칸 안(Q 끼리)은 순서를 몰라 그대로 둔다.
+WHERE = re.compile(r"(?<![가-힣])(아래|위|밑)(?=(?:의|쪽|쪽의)?\s*[\"'‘“「(]?\s*(알려 ?드릴 ?것|정할 ?것|메모|요약|Q\d+))")
+
+
+def doc_secs(text):
+    """문서에 실제로 있는 네 칸의 순서 — 옛 문서 둘(#190·#202)은 '알려 드릴 것'이 '정할 것'보다 위다."""
+    ls = text.split("\n")
+    return [l[3:].strip() for l, fz in zip(ls, fences(ls)) if not fz and l.startswith("## ") and l[3:].strip() in SECS]
+
+
+def fix_where(t, here, order=SECS):
+    def sub(m):
+        n = m.group(2).replace(" ", "")
+        there = "정할 것" if n[0] == "Q" or n == "정할것" else "알려 드릴 것" if n == "알려드릴것" else n
+        o = order if here in order and there in order else SECS
+        return m.group(1) if there == here else "아래" if o.index(there) > o.index(here) else "위"
+    return WHERE.sub(sub, t)
+
+
+def cmd_say(a):
+    """문서 고치기를 명령 한 번에. 세션이 Read·Edit 를 단계마다 따로 부르면 요청마다 대화 전체를 다시 읽는다
+    (11-25 실측: 보드 비용의 89% 가 문서 읽기·고치기 단계). 덧붙이기·한 줄 바꾸기만 해서 사용자 `->` 줄은 건드리지 않는다."""
+    f, d = resolve(a.task)
+    text = f.read_text(encoding="utf-8")
+    did, o = [], doc_secs(text)
+    try:
+        if a.now:
+            # 12-07 #474 사용자 "왜 항상 ㄱ 라고 쓰라고 하는지" — 옛 규칙을 실은 채 떠 있는 세션이 아직 'ㄱ' 를 요구한다. 답은 아무 말이나 된다.
+            now = re.sub(r"메모에\s*['\"‘“]?ㄱ+['\"’”]?\s*(?:라고\s*)?(?:쓰고|써서|써)", "메모에 한마디 쓰고", a.now)
+            text = set_now(text, fix_where(now, "요약", o)); did.append("지금")
+        if a.ask:
+            if not ITEM.match(a.ask.lstrip().split("\n")[0]):
+                sys.exit("--ask 는 '### [ ] Q2. 질문 한 줄' 로 시작해야 합니다")
+            first = a.ask.lstrip().split("\n")[0]
+            m = ITEM.match(first)
+            have, ask, qid = {x.group(2) for x in map(ITEM.match, text.split("\n")) if x}, a.ask, m.group(2)
+            if qid in have:   # 12-07: Q2 가 둘이라 화면 답이 앞 Q2 에 붙었다 — 겹치면 다음 번호로 단다
+                qid = qid_next(have)
+                ask = a.ask.replace(first, first[:m.start(2)] + qid + first[m.end(2):], 1)
+                did.append(f"{m.group(2)} 가 이미 있어")
+            text = add_to_sec(text, "정할 것", fix_where(ask, "정할 것", o).strip("\n").split("\n"), top=False); did.append(f"새 질문 {qid}")
+        for qid, ans in a.answer:
+            text = append_lines(text, qid, say_lines(fix_where(ans, "정할 것", o))); did.append(qid + " 답")
+        for qid in a.decide:
+            lines = text.split("\n")
+            i, _ = _item_range(lines, qid)
+            lines[i] = re.sub(r"^(###\s*\[)[ ~vV]\]", r"\1v]", lines[i])
+            text = "\n".join(lines); did.append(qid + " [v]")
+    except StopIteration:
+        sys.exit("그런 질문이 없습니다 — 질문 id(Q1 …)를 확인")
+    if a.memo:
+        text = append_lines(text, MEMO, say_lines(fix_where(a.memo, MEMO, o))); did.append("메모 답")
+    if a.report:
+        r = fix_where(a.report, "알려 드릴 것", o).strip("\n")
+        r = r if r.startswith("- ") else f"- {datetime.datetime.now():%H:%M} " + r
+        text = add_to_sec(text, "알려 드릴 것", r.split("\n"), top=True); did.append("보고")
+    if a.pr or a.unpr:
+        try:
+            keys, gone = [pr_key(x) for x in a.pr], [pr_key(x) for x in a.unpr]
+        except ValueError as e:
+            sys.exit(str(e))
+        if keys:
+            pr_bind(d, keys)
+        if gone:
+            pr_unbind(d, gone)
+        did.append("PR " + (" ".join(prs(d)) or "없음"))
+    if a.done and (nums := not_done(d)):
+        rest = re.sub(r"^\s*(지금:\s*)?끝\s*[—-]*\s*", "", a.now or "")
+        text = set_now(text, f"PR {nums} 머지 기다림" + (f" — {rest}" if rest else "")); did.append(f"끝 안 함 — PR {nums} 열림")
+        print(f"끝 안 함: PR {nums} 이 아직 열려 있다 — 머지·닫힘을 보드가 이 세션에 알린다. 그때 정리하고 닫는다(상관없는 PR 이면 --unpr).", file=sys.stderr)
+    elif a.done:
+        text = set_meta(text, "status", "끝"); did.append("끝")
+    if not did:
+        sys.exit("고칠 것이 없습니다 — --now·--report·--memo·--answer·--decide·--ask·--done 중 하나 이상")
+    write(f, text)
+    claim(f)
+    print(f"#{no_of(a.task)} {a.task}: " + " · ".join(did))
 
 
 def cmd_orphans(a):
@@ -1367,9 +2183,14 @@ def cmd_banner(a):
 
 
 def cmd_list(a):
-    for s in sorted((summary(t) for t in all_ids()), key=lambda s: (s["status"] == "끝", -s["mine"], -s["mtime"])):
+    """기본은 진행 중만 — 끝난 작업이 쌓이면(12-07 439개, 75 KB) 한 번 부를 때마다 세션 맥락을 먹는다."""
+    rows = [summary(t) for t in all_ids()]
+    hid = 0 if a.all else sum(s["status"] == "끝" for s in rows)
+    for s in sorted((s for s in rows if a.all or s["status"] != "끝"), key=lambda s: (s["status"] == "끝", -s["mine"], -s["mtime"])):
         when = datetime.datetime.fromtimestamp(s["mtime"]).strftime("%m-%d %H:%M")
-        print(f"{s['status']:4}  내차례 {s['mine']:<2} {when}  {s['id']:<34} {s['title'][:40]}  [{s['session']}]")
+        print(f"{s['status']:4}  내차례 {s['mine']:<2} {when}  {'#%s' % s['no'] if s.get('no') else '':>5} {s['id']:<34} {s['title'][:40]}  [{s['session']}]")
+    if hid:
+        print(f"(끝난 작업 {hid}개는 숨김 — board list --all)")
 
 
 def main(argv=None):
@@ -1386,7 +2207,19 @@ def main(argv=None):
     w.add_argument("--max", type=float, default=110, help="분 — 백그라운드 작업 상한(2시간) 안으로")
     w.add_argument("--poll", type=float, default=2)
     sub.add_parser("done").add_argument("task")
-    sub.add_parser("list")
+    sy = sub.add_parser("say", help="문서 고치기를 한 번에 — 지금 줄·보고·메모/질문 답·[v]·새 질문·끝")
+    sy.add_argument("task")
+    sy.add_argument("--now", default="", help="요약 `지금:` 줄")
+    sy.add_argument("--report", default="", help="'알려 드릴 것' 맨 위에(- 로 시작 안 하면 '- HH:MM ' 을 붙임)")
+    sy.add_argument("--memo", default="", help="메모 칸 끝(사용자 마지막 메모 아래)에 ⇒ 답")
+    sy.add_argument("--answer", nargs=2, action="append", default=[], metavar=("Q", "TEXT"), help="그 질문 끝에 ⇒ 답")
+    sy.add_argument("--decide", action="append", default=[], metavar="Q", help="그 질문을 [v] 로")
+    sy.add_argument("--ask", default="", help="'정할 것' 끝에 새 질문 덩어리('### [ ] Q2. …' 로 시작)")
+    sy.add_argument("--done", action="store_true", help="끝으로 표시(board done 과 같음)")
+    sy.add_argument("--pr", action="append", default=[], help="이 작업에 PR 묶기(번호·owner/repo#N·주소) — 보드가 상태를 지켜본다")
+    sy.add_argument("--unpr", action="append", default=[], help="PR 풀기")
+    sub.add_parser("list").add_argument("--all", action="store_true", help="끝난 작업까지")
+    sub.add_parser("pr-hook", help="(Claude Code 훅이 부름) PR 만들기 뒤 PR 을 이 세션 작업에 묶기")
     sub.add_parser("orphans", help="보냈는데 듣는 세션이 없어 안 읽힌 작업과 깨울 메시지")
     su = sub.add_parser("setup", help="처음 설정 — 설정 파일·명령 링크·PC 화면·채널 MCP(여러 번 해도 같음)")
     su.add_argument("--no-server", action="store_true", help="PC 화면(서버)은 안 켬")
@@ -1395,14 +2228,25 @@ def main(argv=None):
     bn.add_argument("--shot", action="store_true", help="화면에 안 띄우고 PNG 두 장(터질 때·가라앉은 뒤)")
     bn.add_argument("--session", default="", help="세션 이름(기본: 이 명령을 부른 Claude 세션)")
     sub.add_parser("channel-headers", help="(Claude Code 가 부름) board MCP 에 붙을 때 세션 pid 머리글")
+    rm = sub.add_parser("remote", help="다른 PC 세션의 문 — add <이름> --out <파일> · rm <이름>")
+    rm.add_argument("op", choices=["add", "rm"])
+    rm.add_argument("name")
+    rm.add_argument("--out", default="")
     a = p.parse_args(argv)
+    try:   # 작업 이름 자리에 번호(327·#327)도 받는다
+        if a.cmd in ("done", "url", "say") and a.task:
+            a.task = tid_of(a.task)
+        elif a.cmd == "wait":
+            a.task = [tid_of(t) for t in a.task]
+    except KeyError as e:
+        sys.exit(f"없는 작업 번호: {e} — board list 로 확인")
     if a.cmd == "serve":
         return serve()
     if a.cmd == "url":
         return print(url(a.task))
     try:
-        return {"new": cmd_new, "wait": cmd_wait, "done": cmd_done, "list": cmd_list, "orphans": cmd_orphans,
-                "setup": cmd_setup, "banner": cmd_banner, "channel-headers": cmd_channel_headers}[a.cmd](a)
+        return {"new": cmd_new, "wait": cmd_wait, "done": cmd_done, "say": cmd_say, "list": cmd_list, "orphans": cmd_orphans,
+                "setup": cmd_setup, "banner": cmd_banner, "channel-headers": cmd_channel_headers, "remote": cmd_remote, "pr-hook": cmd_pr_hook}[a.cmd](a)
     except KeyError as e:
         sys.exit(f"없는 작업: {e} — board list 로 확인")
 
