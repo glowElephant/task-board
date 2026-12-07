@@ -125,7 +125,11 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .a2ui.wait .a-btn.on { opacity: 1; background: var(--me); color: #fff; border-color: var(--me); }
 .a2ui .a-wait { font-size: 12.5px; color: var(--muted); margin-top: 8px; } .a2ui .a-wait::before { content: '●'; color: var(--me); margin-right: 6px; animation: a2pulse 1.2s infinite; }
 @keyframes a2pulse { 50% { opacity: .25; } }
-.a2ui.fresh { animation: a2fresh 1.8s ease-out; border-radius: 10px; } @keyframes a2fresh { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--me) 45%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
+.a2ui.fresh { animation: a2in .4s cubic-bezier(.2,.8,.2,1) both; } @keyframes a2in { from { opacity: 0; transform: translateY(8px); } }
+::view-transition-group(*) { animation-duration: .3s; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+::view-transition-old(*), ::view-transition-new(*) { height: 100%; object-fit: none; object-position: top; }   /* 높이가 바뀔 때 글을 늘이지 않고 위에 붙여 자른다 */
+.a2ui .a-btn { transition: background .15s, color .15s, opacity .15s, transform .1s; } .a2ui .a-btn:active:not(:disabled) { transform: scale(.96); }
+.a2ui.wait .a-btn:disabled:not(.on) { opacity: .45; }
 .say .txt.act { display: inline-flex; gap: 6px; align-items: baseline; font-size: 13px; } .say .txt.act span { color: var(--muted); }
 .a-err { border: 1px dashed #d92d20; border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
 .md p.nowline { font-size: 16px; font-weight: 600; line-height: 1.45; padding: 10px 14px; border-radius: 12px; border-left: 4px solid var(--wait); background: var(--wait-soft); }
@@ -436,21 +440,32 @@ function a2Live(card, entries, tid) {
     const lab = m[1].trim(), s = surfs.reverse().find(x => [...x.querySelectorAll('.a-btn')].some(b => b.textContent.trim() === lab)) || surfs[0];
     s.classList.add('wait');
     s.querySelectorAll('.a-btn').forEach(b => { b.disabled = true; if (b.textContent.trim() === lab) b.classList.add('on'); });
-    s.append(h('div', { className: 'a-wait', textContent: `'${lab || m[2]}' 보냄 — 세션이 받으면 이 화면이 바뀝니다` }));
+    const n = s.appendChild(h('div', { className: 'a-wait' })); n.dataset.lab = lab || m[2];   // h() 는 Object.assign — dataset 은 통째로 못 넣는다
   }
   const key = tid + '|' + card.id, src = surfs.map(x => x.dataset.src).join('\u0000');
   if (a2Last.has(key) && a2Last.get(key) !== src) card.querySelectorAll('.a2ui').forEach(x => x.classList.add('fresh'));
   a2Last.set(key, src);
 }
+function a2Status() {
+  const t = cur && tasks.find(x => x.id === cur.id);
+  document.querySelectorAll('#page .a2ui.wait .a-wait').forEach(n => {
+    if (!n.dataset.lab) return;
+    n.textContent = !t || t.unread ? `'${n.dataset.lab}' 보냄 — ` + (t && t.held ? '세션이 하던 일을 끝내면 받습니다' : '세션에 넣는 중')
+      : '세션이 받아 처리 중 — 끝나면 이 화면이 바뀝니다';
+  });
+}
 // a2ui 단추 → 그 질문(밖이면 메모)의 답으로 보낸다. 배달 글에 '(누름: 이름 {맥락})' 이 실려 세션이 무엇을 눌렀는지 안다
 async function a2Send(ev, btn) {
   const item = (btn.closest('.item')?.id || '').replace(/^q-/, '') || '메모';
   const ctx = Object.keys(ev.context).length ? ' ' + JSON.stringify(ev.context) : '';
-  btn.disabled = true;
+  const surf = btn.closest('.a2ui'), btns = [...surf.querySelectorAll('.a-btn')], lab = ev.userMessage || ev.label || ev.name;
+  surf.classList.add('wait'); btns.forEach(b => { b.disabled = true; }); btn.classList.add('on');   // 누른 그 순간 — 서버를 기다리지 않는다
+  const note = surf.querySelector('.a-wait') || surf.appendChild(h('div', { className: 'a-wait' }));
+  note.dataset.lab = lab; note.textContent = `'${lab}' 보내는 중…`;
   try {
-    cur = await api('/api/answer', { id: cur.id, item, text: `${ev.userMessage || ev.label || ev.name}\n(누름: ${ev.name}${ctx})`, send: true });
-    await refreshList(true); renderTask();
-  } catch (e) { btn.disabled = false; btn.title = '실패: ' + e.message; }
+    cur = await api('/api/answer', { id: cur.id, item, text: `${lab}\n(누름: ${ev.name}${ctx})`, send: true });
+    await refreshList(true); paint();
+  } catch (e) { surf.classList.remove('wait'); btns.forEach(b => { b.disabled = false; }); btn.classList.remove('on'); note.textContent = '못 보냄 — ' + e.message; }
 }
 function md(text, tid, fold) {
   const box = h('div', { className: 'md' });
@@ -651,7 +666,7 @@ async function refreshList(force) {
   const s = JSON.stringify(j);
   if (!force && (pressing || s === lastJson)) return;
   lastJson = s; tasks = j;
-  renderTabs();
+  renderTabs(); a2Status();
   if (view !== 'task' || !cur) return;
   const t = tasks.find(t => t.id === cur.id);
   if (t && t.mtime !== cur.mtime) {
@@ -673,8 +688,9 @@ async function open(id, keepScroll, jump) {
   if (prev !== id || view !== 'task') drafts = store.get('board.drafts.' + id, {});
   view = 'task'; stale = false;
   if (location.hash.slice(1) !== encodeURIComponent(id)) history.replaceState(null, '', '#' + encodeURIComponent(id));
-  renderTabs(); renderTask(); show('task');
-  $('#main').scrollTop = keepScroll ? y : 0;
+  renderTabs();
+  if (keepScroll && prev === id) { show('task'); paint(); }   // 같은 작업을 다시 그릴 땐 보던 자리·부드럽게
+  else { renderTask(); show('task'); $('#main').scrollTop = keepScroll ? y : 0; }
   if (!keepScroll) scrollTo(0, 0);
   const q = jump && document.getElementById('q-' + jump);
   if (q) { q.scrollIntoView({ block: 'start' }); q.classList.add('flash'); setTimeout(() => q.classList.remove('flash'), 1500); }
@@ -729,7 +745,7 @@ function editor(key, value, tid, placeholder, onSave, onSend) {
   ta.addEventListener('input', () => { drafts[key] = ta.value; keepDrafts(); if (tid) prev.replaceChildren(...thumbs(ta.value, tid).childNodes); });
   const upload = tid ? attachPaste(ta, tid) : null;
   const stamp = () => new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-  const done = (fn, msg) => async () => { cur = await fn(ta.value); delete drafts[key]; keepDrafts(); okMsg[key] = `${msg} ${stamp()}`; await refreshList(true); renderTask(); };
+  const done = (fn, msg) => async () => { cur = await fn(ta.value); delete drafts[key]; keepDrafts(); okMsg[key] = `${msg} ${stamp()}`; await refreshList(true); paint(); };
   const r = saveRow(done(onSave, '저장됨 — 대화에 올렸습니다'), onSend && done(onSend, '보냄 — 세션이 읽고 반영합니다'),
     tid ? (coarse ? '저장 = 여기에만 · 보내기 = 세션이 읽고 반영' : '저장 = 여기에만 · 보내기 = 세션이 읽고 반영 · 이미지 Ctrl+V · Ctrl+Enter 보내기') : '', okMsg[key]);
   ta.addEventListener('keydown', e => {
@@ -745,7 +761,10 @@ function editor(key, value, tid, placeholder, onSave, onSend) {
   return h('div', {}, ta, prev, r.row);
 }
 
+const isAct = e => e.who === 'me' ? A2PRESS.test(e.text) : /^(?:⇒?\s*\(화면 바꿈\)\s*)+$/.test(e.text);
 function thread(entries, tid) {
+  entries = entries.filter(e => !isAct(e));
+  if (!entries.length) return null;
   return h('div', { className: 'thread' }, entries.map(e =>
     h('div', { className: 'say ' + e.who + (e.new ? ' new' : '') }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null),
       e.who === 'claude' && /^(?:⇒?\s*\(화면 바꿈\)\s*)+$/.test(e.text) ? h('div', { className: 'txt act' }, h('span', { textContent: '화면을 바꿈' }))
@@ -788,12 +807,12 @@ function fieldRow(fs) {
 }
 function itemCard(b, tid) {
   const label = { me: '내 차례', claude: '세션 차례', done: '결정' }[b.turn];
-  const card = h('section', { className: 'item ' + b.turn + (b.new ? ' new' : ''), id: 'q-' + b.id },
+  const card = h('section', { className: 'item ' + b.turn + (b.new ? ' new' : ''), id: 'q-' + b.id, style: `view-transition-name: vt-${b.id.replace(/[^\p{L}\p{N}_-]/gu, '_')}` },
     h('div', { className: 'head' }, h('span', { className: 'qid', textContent: b.id }), h('span', { className: 'qt' }, b.new ? h('span', { className: 'newtag', textContent: '새' }) : null, b.title),
       h('span', { className: 'pill ' + b.turn, textContent: label })));
   const desc = b.desc_ui ?? b.desc;   // 선택지 줄은 카드로, ✎ 줄은 입력 칸으로 그린다(서버 desc_ui)
   if (desc) card.append(h('div', { className: 'body' }, md(desc, tid)));
-  if (b.entries.length) card.append(thread(b.entries, tid));
+  const th = thread(b.entries, tid); if (th) card.append(th);   // 누름만 있으면 null
   const fr = b.fields && b.fields.length ? fieldRow(b.fields) : null, wrap = text => fr ? fr.wrap(text) : text;
   const ed = editor('q:' + b.id, '', tid, b.turn === 'claude' ? '덧붙일 말이 있으면 — 세션이 아직 반영 전입니다' : '답을 적어 주세요 — 추천대로면 "ㅇㅋ"',
     text => api('/api/answer', { id: tid, item: b.id, text: wrap(text) }),
@@ -805,6 +824,19 @@ function itemCard(b, tid) {
   return card;
 }
 
+// 다시 그리기 — 보던 카드 자리를 지키고(위가 늘어도 안 밀림), 바뀐 카드는 크기·자리가 부드럽게 옮겨 간다(View Transitions, 없으면 그냥).
+// 12-08 #478 사용자 "굉장히 딱딱하게 움직이는데" — 0.1초 연속 캡처: 누르면 화면 통째 31px 툭 밀림, 바뀌면 높이 256→149 한 번에.
+function paint() {
+  const main = $('#main'), top = main.getBoundingClientRect().top;
+  const a = [...document.querySelectorAll('#page .item[id]')].find(e => e.getBoundingClientRect().bottom > top + 8);
+  const at = a && a.getBoundingClientRect().top;
+  const run = () => {
+    renderTask(); a2Status();
+    const b = a && document.getElementById(a.id), d = b ? b.getBoundingClientRect().top - at : 0;
+    if (d) { const y0 = main.scrollTop; main.scrollTop += d; if (main.scrollTop === y0) scrollBy(0, d); }
+  };
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(run); else run();
+}
 function renderTask() {
   const t = cur, main = $('#page');
   const doneNow = t.status === '끝';
@@ -818,9 +850,9 @@ function renderTask() {
     h('div', { className: 'actions' }, ...(t.kind === 'task' ? [
       doneNow ? null : h('button', { type: 'button', className: 'bell' + (t.bell ? ' on' : ''), textContent: t.bell ? '🔔 끝나면 알림 켜짐' : '🔔 끝나면 알림',
         title: t.bell ? '누르면 끕니다' : '이 작업이 끝으로 바뀌면 슬랙 DM 으로 한 번 알립니다',
-        onclick: async () => { cur = await api('/api/bell', { id: t.id, on: !t.bell }); await refreshList(true); renderTask(); } }),
+        onclick: async () => { cur = await api('/api/bell', { id: t.id, on: !t.bell }); await refreshList(true); paint(); } }),
       coarse ? null : h('button', { type: 'button', textContent: '원문 편집', onclick: () => renderRaw() }),
-      h('button', { type: 'button', textContent: doneNow ? '다시 진행' : '끝으로', onclick: async () => { cur = await api('/api/status', { id: t.id, done: !doneNow }); await refreshList(true); renderTask(); } }),
+      h('button', { type: 'button', textContent: doneNow ? '다시 진행' : '끝으로', onclick: async () => { cur = await api('/api/status', { id: t.id, done: !doneNow }); await refreshList(true); paint(); } }),
     ] : [])));
   const out = [head];
   if (t.kind === 'task' && !doneNow && !t.listening)
@@ -835,10 +867,10 @@ function renderTask() {
       if (b.type === 'md') out.push(md(markNew(b.text, b.new), t.id, true));
       else if (b.type === 'item') out.push(itemCard(b, t.id));
       else if (b.type === 'memo') {
-        const card = h('section', { className: 'item', id: 'q-메모' }, h('div', { className: 'head' }, h('span', { className: 'qt', textContent: '질문과 상관없는 말 · 이미지' }),
+        const card = h('section', { className: 'item', id: 'q-메모', style: 'view-transition-name: vt-memo' }, h('div', { className: 'head' }, h('span', { className: 'qt', textContent: '질문과 상관없는 말 · 이미지' }),
           memoUnanswered(t, b) ? h('span', { className: 'pill claude', title: '세션이 이 메모를 읽고 문서를 고쳤는데 메모 아래에 ⇒ 답이 없습니다', textContent: '세션 답 없음' }) : null));
         if (b.desc) card.append(h('div', { className: 'body' }, md(b.desc, t.id)));
-        if (b.entries.length) card.append(thread(b.entries, t.id));
+        const th = thread(b.entries, t.id); if (th) card.append(th);
         card.append(h('div', { className: 'answer' }, editor('memo', '', t.id, '세션에게 하고 싶은 말 — 텍스트·이미지',
           text => api('/api/answer', { id: t.id, item: '메모', text }), text => api('/api/answer', { id: t.id, item: '메모', text, send: true }))));
         a2Live(card, b.entries, t.id);
@@ -956,7 +988,7 @@ async function usage() {
   else if (narrow.matches && !want) { renderTabs(); show('list'); }   // 폰은 목록부터
   else if (first) await open(first.id); else { renderTabs(); $('#page').replaceChildren(h('p', { className: 'empty', textContent: '올라온 작업이 없습니다.' })); }
   // 앞 요청이 끝난 뒤 다음을 건다(느릴 때 겹쳐 쌓이지 않게), 안 보는 탭에선 쉰다
-  const tick = async () => { if (!document.hidden) await refreshList(); setTimeout(tick, 2000); };
+  const tick = async () => { if (!document.hidden) await refreshList(); setTimeout(tick, document.querySelector('.a2ui.wait') ? 700 : 2000); };   // 누르고 기다리는 동안은 빨리 본다
   setTimeout(tick, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshList(); usage(); } });
 })();

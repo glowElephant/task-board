@@ -35,6 +35,7 @@ install.sh             플러그인 없이 직접 쓰는 PC 용(스킬 링크 ·
 bin/claude             대화형 claude 에만 채널 옵션을 붙이는 래퍼(PATH 에서 ~/.local/bin 보다 앞)
 board_remote.py        다른 PC 용 board 명령(new·pull·put·done·list·channel-headers) — 다른 PC 문으로 HTTP, 사본은 그 PC ~/board/<작업>/
 test_board.py          해석·고쳐 넣기 자가 점검
+tools/feel.py          움직임 시험 — 사람처럼 눌러 바뀌는 순간을 0.1초 간격으로 찍고 프레임마다 화면 상자 위치를 적는다
 ```
 데이터: `$BOARD_DIR/<작업>/task.md`(+`img/`, `.sent`=보낸 신호, `.seen`=세션이 읽은 표시, `.bell`=🔔 켬(끝 알림을 보내면 지움), `.times`=말마다 받은 시각, `.read`=사용자가 마지막으로 본 문서의 찍음 — 읽음 표시, `$BOARD_DIR/.readbase`=읽음 표시 첫 시작 표시). 설정 `~/.config/board/env`.
 문서 머리 `sid:` = 그 작업을 받을 세션 id(`board new`·`wait` 가 `$CLAUDE_CODE_SESSION_ID` 로 적는다).
@@ -48,6 +49,7 @@ systemctl --user restart board        # board.py 만 고쳤을 때
 journalctl --user -u board -n 30      # 서버 로그
 board list; board url <작업>
 ```
+**화면 움직임(누름·다시 그리기·세션 답)을 고쳤으면 `python3 tools/feel.py …` 로 찍어 프레임을 눈으로 본다** — 동작 검사만으론 툭 밀림·한 번에 바뀜·늦은 반응을 못 잡는다(12-08 #478 "테스트는해보고 올리는거야? 굉장히 딱딱하게 움직이는데"). PC 1280·폰 390 둘 다.
 화면 확인: `google-chrome --headless=new --screenshot=<png> --window-size=1440,1400 --virtual-time-budget=6000 http://localhost:8770/#<작업>` — 창이 안 떠서 사용자 작업을 방해하지 않는다.
 
 ## 설계 결정
@@ -131,6 +133,9 @@ board list; board url <작업>
   (`a2uiParse` 순수 해석 · `a2uiRender` 기본 부품 17개·자료 묶기 `$/경로`)을 `md()` 가 부른다. 단추 `Event` → `a2Send` 가 가장 가까운 질문(없으면 메모) 답으로 보냄.
   A2UI 고리(12-08 사용자 "인터랙션한듯한 ui … 지금은 전혀 안느껴지긴해"): `say --ui Q` = `ui_replace`(그 칸 마지막 a2ui 블록 교체) + `⇒ (화면 바꿈)` 한 줄(차례를 사용자에게, 연달아면 한 줄).
   화면 `a2Live` — 마지막 말이 `(누름: …)` 면 보냄 표시·단추 잠금, 원문이 바뀌면 `.fresh` 반짝. `a2Models`(작업+원문 키)로 2초 새로고침에도 칸 값 유지.
+  움직임(12-08 "딱딱하게 움직이는데" — 0.1초 캡처: 누른 뒤 0.5초 무반응, 통째 다시 그려 31px 툭 밀림, 높이 한 번에): `paint()` 가 보던 카드 자리를 지키고(id 기준 스크롤 보정)
+  View Transitions 로 카드마다(`view-transition-name: vt-<id>`) 크기·자리를 0.3초에 옮긴다. 단추는 누른 순간 '보내는 중…'(서버 안 기다림) → `a2Status` 가 목록의 unread·held 로
+  '보냄/하던 일 끝내면 받음/받아 처리 중' 으로 갈아 끼움(기다리는 동안 0.7초 새로고침). 누름·화면 바꿈 말은 대화에 안 쌓는다(`isAct` — 화면이 곧 상태, 문서엔 남음).
   ⚠ `window.open` 은 이 화면의 `open()`(작업 열기)이 덮었다(classic script) — 링크는 `a` 클릭. 카드 안에 카드 금지(12-08 사용자) — `.item` 안 맨 위 Card 는 테두리 없이, 안쪽 Card 는 옅은 바탕. 서버 `a2ui_check()` 는 가벼운 검사(모르는 부품·root·괄호)만 — 자세한 문법 오류는 화면이 줄 번호로. 공식 렌더러(@a2ui/lit)는 안 씀: 이 화면은 파일 하나·CDN 셋뿐이고 문서 안 블록 단위로 그려야 해서.
   A2UI 의 나머지는 이미 있다: 부분 고치기(updateDataModel) = `board say`, 짧은 생성 형식(Express) = 마크다운 질문 모양. 날짜 고르개·못 고르는 선택지 표시는 쓸 곳이 없어 안 넣었다.
 - 사용량 줄은 **최근 10분 안에 쓴 세션 파일만** 본다(`usage()`). 11-17 같은 7일 창(같은 resets_at)인데 86%→22% 로 줄어(한도 초기화) '같은 창에선 안 준다'는 가정이 깨졌고, 11-16 쉬던 세션의 86% 가 최댓값으로 계속 이겼다.
