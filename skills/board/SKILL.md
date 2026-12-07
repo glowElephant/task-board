@@ -89,6 +89,13 @@ A 막는다(추천 — 이유 한 줄) · B 경고만 · C 그대로
 - 사용자가 붙인 이미지는 `![](img/….png)` 로 들어온다 — 작업 폴더 기준 경로를 Read 하면 보인다.
 - 문서는 짧게. 근거 자료 전문·로그는 넣지 말고 경로만.
 - **화면은 A2UI 식 카드로 그린다** — 선택지는 카드(이름 크게·괄호 안 설명은 아랫줄·추천 배지), `지금:` 은 머리 카드(⛔ 빨강·끝 초록), `- 이름: 값` 줄만으로 된 목록은 이름|값 두 칸, `| … |` 줄은 표. 값 나열은 그 모양으로 쓴다.
+- **세션이 짜는 화면(```a2ui)** — 정해진 틀이 안 맞으면(비교·상태판·여러 값 확인·버튼 몇 개로 끝나는 결정) 글 대신 화면을 직접 짠다.
+  Google A2UI Express 문법: `이름 = 부품(위치 인자, 이름=값)`, `root` 가 맨 위, `$/경로 = 값` 은 칸의 처음 값. 질문 설명·보고·`⇒` 어디든 넣는다.
+  부품: `Text(글, "h1~h5|body|caption")` `Row([…], justify="spaceBetween")` `Column([…])` `Card(자식)` `List([…])` `Divider()` `Image(주소)` `Icon("check")`
+  `Tabs([{title: "…", child: …}])` `Modal(누를것, 내용)` `Button(Text("올림"), "primary", Event("push", {n: 4}))` `TextField("이름", $/f/name)` `CheckBox("…", $/f/ok)`
+  `ChoicePicker("…", "multipleSelection|mutuallyExclusive", [{label: "…", value: "a"}], $/f/pick)` `Slider("…", 0, 10, $/f/n)` `DateTimeInput($/f/day)`.
+  단추를 누르면 그 질문(밖이면 메모)의 답으로 `<단추 글>\n(누름: push {"n": 4})` 가 온다 — 맥락에 `$/f/…` 를 넣으면 칸 값이 같이 온다. 틀리면 `say` 가 알리고 화면엔 그 자리에 오류.
+  예: ```` ```a2ui ```` / `root = Card(Column([Text("올릴 고침 4개", "h3"), Row([Text("빈 배달 고침"), Text("d5b9867", "caption")], justify="spaceBetween"), Row([Button(Text("올림"), "primary", Event("push"))])]))` / ```` ``` ````
 - **세션 글은 첫 줄 = 결론 한 줄(120자 안)**, 자세한 건 아랫줄(`⇒` 다음 줄들, 보고는 들여 쓴 `  - …`) — 화면은 첫 줄만 보이고 아랫줄은 '자세히'로 접는다(12-07 #478 "글이 너무많은데?"). 넘으면 `say` 가 알린다.
 
 ## 지킬 것
