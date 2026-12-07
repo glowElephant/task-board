@@ -576,3 +576,13 @@ assert "Q3. 끝난 것" in _r and "그런데 이건?" in _r, _r
 board.send(_t2, ["Q1"])
 assert "그런데 이건?" not in board.report_text("결정뒤", _t2)                      # 안 보낸 옛 결정 질문은 안 실림
 print("decided-followup ok")
+
+# 긴 첫 줄 알림(12-07 #478 "글이 너무많은데?")
+_e = _io2.StringIO()
+with _cl2.redirect_stderr(_e):
+    board.wordy("짧은 결론\n" + "가" * 300, "Q1 답"); board.wordy("- 짧음\n  - " + "나" * 300, "보고")
+assert _e.getvalue() == "", _e.getvalue()                                                # 아랫줄은 길어도 된다(접힘)
+with _cl2.redirect_stderr(_e):
+    board.wordy("가" * 130, "Q1 답")
+assert "130자" in _e.getvalue()
+print("wordy ok")

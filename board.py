@@ -2030,6 +2030,14 @@ def set_now(text, line):
     return "\n".join(lines)
 
 
+def wordy(t, where):
+    """세션 말의 첫 줄이 길면 알린다 — 화면은 첫 줄만 보이고 아랫줄은 '자세히'로 접는다(12-07 #478 사용자 "글이 너무많은데?")."""
+    for ln in t.strip().split("\n")[:1] + [l for l in t.split("\n") if l.startswith("- ")]:
+        if len(ln) > 120:
+            print(f"알림: {where} 첫 줄이 {len(ln)}자 — 결론만 한 줄(120자 안)로 쓰고 자세한 건 아랫줄(들여 쓴 '  - …')로. 화면은 아랫줄을 접어 둔다", file=sys.stderr)
+            return
+
+
 def say_lines(t):
     """세션 말 → `⇒ 첫 줄` + 빈 줄 없이 이어지는 줄(화면이 한 말로 읽는다)."""
     ls = [l for l in t.strip().split("\n") if l.strip()]
@@ -2084,6 +2092,7 @@ def cmd_say(a):
                 print(f"알림: {qid} 는 단추·칸이 없어 사용자가 글로 답해야 합니다 — 고를 게 있으면 설명 첫 줄을 `A 이름(추천) · B 이름`,"
                       " 여러 개면 `(여러 개)` 를 붙이고, 값을 받으려면 `✎ 이름: 기본값` 줄(board 스킬 '질문 부품')", file=sys.stderr)
         for qid, ans in a.answer:
+            wordy(ans, qid + " 답")
             text = append_lines(text, qid, say_lines(fix_where(ans, "정할 것", o))); did.append(qid + " 답")
         for qid in a.decide:
             lines = text.split("\n")
@@ -2093,8 +2102,10 @@ def cmd_say(a):
     except StopIteration:
         sys.exit("그런 질문이 없습니다 — 질문 id(Q1 …)를 확인")
     if a.memo:
+        wordy(a.memo, "메모 답")
         text = append_lines(text, MEMO, say_lines(fix_where(a.memo, MEMO, o))); did.append("메모 답")
     if a.report:
+        wordy(a.report, "보고")
         r = fix_where(a.report, "알려 드릴 것", o).strip("\n")
         r = r if r.startswith("- ") else f"- {datetime.datetime.now():%H:%M} " + r
         text = add_to_sec(text, "알려 드릴 것", r.split("\n"), top=True); did.append("보고")
