@@ -406,7 +406,7 @@ try:
     board.main(["say", "말하기", "--answer", "Q9", "없음"]); raise AssertionError("없는 질문이 통과")
 except SystemExit as e:
     assert "질문이 없습니다" in str(e)
-board.main(["say", "말하기", "--ask", "### [ ] Q4. 또 Q4\nA · B"])                              # 겹친 번호는 다음 번호로(12-07 Q2 두 개)
+board.main(["say", "말하기", "--ask", "### [ ] Q4. 또 Q4\nA · B", "--done"])   # --done 이 같이 오면 다시 열지 않음                              # 겹친 번호는 다음 번호로(12-07 Q2 두 개)
 _t = (board.BOARD / "말하기" / "task.md").read_text()
 assert "### [ ] Q5. 또 Q4" in _t and _t.count("Q4.") == 1, _t
 board.main(["say", "말하기", "--memo", "받았습니다(아래 '알려 드릴 것', 아래 Q5)", "--now", "위 '알려 드릴 것' 참고"])   # 칸 위치는 쓰는 칸 기준(12-07 #472)
@@ -573,6 +573,7 @@ _t2 = _pl2.Path(_tf2.mkdtemp()) / "결정뒤"; _t2.mkdir()
 board.send(_t2, ["Q3"])
 _r = board.report_text("결정뒤", _t2)
 assert "Q3. 끝난 것" in _r and "그런데 이건?" in _r, _r
+(_t2 / ".seen").write_text("배달함", encoding="utf-8")                          # 배달됨
 board.send(_t2, ["Q1"])
 assert "그런데 이건?" not in board.report_text("결정뒤", _t2)                      # 안 보낸 옛 결정 질문은 안 실림
 print("decided-followup ok")
@@ -606,3 +607,27 @@ assert board.a2ui_check("```a2ui\nx = Text(\"a\")\n```") == ["root = … 가 없
 _b = next(b for b in board.parse("## 정할 것\n### [ ] Q1. 올릴까?\n" + _ok + "\n") if b["type"] == "item")
 assert board.shape(_b) == "화면(a2ui)", board.shape(_b)
 print("a2ui ok")
+
+# 일하는 중에 보낸 말 뒤에 세션 ⇒ 가 먼저 붙어도 배달 글에 실린다(12-08 #478 Q2 빈 배달) · 배달 전 두 번 보내면 둘 다
+_t3 = _pl2.Path(_tf2.mkdtemp()) / "들고있음"; _t3.mkdir()
+(_t3 / "task.md").write_text(DOC.replace("### [v] Q3. 끝난 것\n-> ㅇㅋ", "### [v] Q3. 끝난 것\n-> ㅇㅋ\n-> 카드 안에 카드는 별로\n⇒ 올렸습니다"), encoding="utf-8")
+board.send(_t3, ["Q3"], "카드 안에 카드는 별로")
+board.send(_t3, ["메모"], "메모로 한 말")
+_r = board.report_text("들고있음", _t3)
+assert "Q3. 끝난 것" in _r and "카드 안에 카드는 별로" in _r and "메모로 한 말" in _r, _r
+_os2.utime(_t3 / ".sent", ns=(1, 1)); (_t3 / ".seen").write_text("배달함", encoding="utf-8"); _os2.utime(_t3 / ".seen", ns=(2, 2))   # 배달됨(같은 시계 틱 피함)
+board.send(_t3, ["Q1"])
+assert "카드 안에 카드는 별로" not in board.report_text("들고있음", _t3)            # 배달된 뒤엔 다시 안 실림
+board.BOARD = _t3.parent
+_err = _io2.StringIO()
+with _cl2.redirect_stderr(_err), _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "들고있음", "--now", "하는 중"])
+assert "아직 안 받은 [보내기]" in _err.getvalue(), _err.getvalue()
+board.BOARD = _real_board
+(_t3 / "task.md").write_text(board.set_meta((_t3 / "task.md").read_text(encoding="utf-8"), "status", "끝"), encoding="utf-8")
+board.BOARD = _t3.parent
+with _cl2.redirect_stderr(_io2.StringIO()), _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "들고있음", "--ask", "### [ ] Q20. 끝난 뒤 새 질문\nA 예 · B 아니오"])
+assert board.split((_t3 / "task.md").read_text(encoding="utf-8"))[0]["status"] == "진행 중"   # 끝난 작업에 새 질문 = 다시 엶
+board.BOARD = _real_board
+print("held-said ok")

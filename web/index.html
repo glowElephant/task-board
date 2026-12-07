@@ -103,6 +103,9 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 /* a2ui — 세션이 짠 화면(A2UI 기본 부품) */
 .a2ui { margin: 8px 0; font-size: 14px; }
 .a2ui .a-card { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface); }
+/* 카드 안에 카드 금지(12-08 사용자 "카드안에 카드는별로인듯") — 질문·메모 칸이 이미 카드라 맨 위 Card 는 테두리 없이, 그 안의 Card 는 옅은 바탕 칸으로 */
+.item .a2ui > .a-card { border: 0; border-radius: 0; padding: 0; background: none; }
+.a2ui .a-card .a-card, .item .a2ui > :not(.a-card) .a-card { border: 0; background: var(--sunk); }
 .a2ui .a-column { display: flex; flex-direction: column; gap: 8px; } .a2ui .a-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .a2ui .a-row > * { min-width: 0; }
 .a2ui .a-text p { margin: 0; } .a2ui .a-h1 { font-size: 24px; font-weight: 700; } .a2ui .a-h2 { font-size: 20px; font-weight: 700; } .a2ui .a-h3 { font-size: 17px; font-weight: 600; }
@@ -126,6 +129,7 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .md .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .md .kv > .l { color: var(--muted); font-size: 13px; } .md .kv > .v { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .md.fold > ul { padding-left: 0; } .md.fold > ul > li { list-style: none; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+.md.fold > ul > li .kv, .item .md .kv { border: 0; padding: 2px 0; }   /* 카드 안에 카드 금지(12-08) — 칸 안의 이름|값은 테두리 없이 */
 .fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 8px; align-items: center; margin: 2px 0 8px; font-size: 13px; }
 .fields input { min-width: 0; }
 .choice { border-radius: 999px; padding: 4px 12px; font-size: 13px; }

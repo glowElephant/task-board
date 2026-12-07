@@ -815,8 +815,18 @@ def keep_said(d, accept=False):
             write(s, json.dumps(cur, ensure_ascii=False))
 
 
-def send(d, items):
-    (d / ".sent").write_text(json.dumps({"at": now(), "items": items}, ensure_ascii=False), encoding="utf-8")
+def send(d, items, text=None):
+    """[보내기] 기록. 배달 전에 또 보내면 합치고, 보낸 글(said)도 둔다 — 배달 글은 배달할 때 문서에서 만드는데 세션이 일하는 중이면
+    보드가 쉴 때까지 들고 있고, 그 사이 세션의 ⇒ 가 그 말 뒤에 붙으면 문서만 봐선 안 보인다(12-08 #478 Q2 '카드안에 카드는별로인듯' 빈 배달)."""
+    old = {}
+    if unread(d):
+        try:
+            old = json.loads((d / ".sent").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+    said = old.get("said", []) + ([[i, text] for i in items] if text else [])
+    (d / ".sent").write_text(json.dumps({"at": now(), "items": list(dict.fromkeys(old.get("items", []) + items)), "said": said},
+                                        ensure_ascii=False), encoding="utf-8")
 
 
 def slug(title):
@@ -853,7 +863,7 @@ def assign(sid, title, text, bell=False):
     if bell:
         (d / ".bell").touch()
     mark_read(d)
-    send(d, [MEMO])
+    send(d, [MEMO], text)
     return tid
 
 
@@ -1858,7 +1868,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 mark_read(d)
                 keep_said(d, accept=True)
             if body.get("send") and d is not None:
-                send(d, [body.get("item") or MEMO])
+                send(d, [body.get("item") or MEMO], body.get("text") if u.path == "/api/answer" else None)
             return self.reply(detail(tid))
         except (KeyError, StopIteration, ValueError) as e:
             return self.reply({"error": f"요청 오류: {e}"}, code=400)
@@ -1978,14 +1988,19 @@ def report_text(tid, d, channel=False):
     if meta.get("from") == "board" and not any(e["who"] == "claude" for b in blocks if b["type"] == "memo" for e in b["entries"]):
         out.append("  (새 작업 — 사용자가 Task Board 에서 이 세션에 맡겼다. 메모의 할 일을 일로 받아 시작한다: 요약 `지금:` 을 고치고,"
                    " 진행·물을 것·결과는 이 문서에, 메모엔 ⇒ 로 '받았다' 한 줄. 끝나면 board done — 둘 다 board say 한 번으로 된다)")
+    said = {}
+    for k, t in info.get("said", []):
+        said.setdefault(k, []).append(t)
     for b in blocks:
+        last_me = bool(b.get("entries")) and b["entries"][-1]["who"] == "me"
         # 결정([v])된 질문에 사용자가 덧붙여 보낸 말도 싣는다 — 12-07 #478 Q1 [v] 뒤 '영상분석은했어?' 가 빈 배달로 갔다
-        if b["type"] == "item" and (b["turn"] == "claude" or b["id"] in info.get("items", []) and b["entries"] and b["entries"][-1]["who"] == "me"):
-            ans = b["entries"][-1]["text"]
+        if b["type"] == "item" and (b["turn"] == "claude" or b["id"] in info.get("items", []) and last_me or b["id"] in said):
+            ans = b["entries"][-1]["text"] if last_me else "\n".join(said[b["id"]])   # 문서 끝이 세션 ⇒ 면 보낸 글 그대로
             out.append(f"  {b['id']}. {b['title']}\n    -> " + ans.replace("\n", "\n    -> ") + picked(b, ans))
-        if b["type"] == "memo" and b["entries"] and b["entries"][-1]["who"] == "me":
+        if b["type"] == "memo" and (last_me or MEMO in said):
             head = "메모:" if MEMO in info.get("items", []) else "메모(전에 보낸 것 — 아직 ⇒ 답 없음):"
-            out.append(f"  {head}\n    -> " + b["entries"][-1]["text"].replace("\n", "\n    -> "))
+            ans = b["entries"][-1]["text"] if last_me else "\n".join(said[MEMO])
+            out.append(f"  {head}\n    -> " + ans.replace("\n", "\n    -> "))
     if meta.get("remote"):
         out.append("→ task.md 를 다시 읽고 질문마다 ⇒ 로 반영(결정된 건 [v])."
                    " 메모는 '## 메모' 칸의 그 말 바로 아래에 ⇒ 로 답한다 — '알려 드릴 것'·채팅에 대신 쓰지 않는다."
@@ -2123,6 +2138,8 @@ def cmd_say(a):
     for t in [a.ask, a.memo, a.report, *(x[1] for x in a.answer)]:
         for msg in a2ui_check(t or ""):
             print(f"알림: 화면(a2ui) — {msg}. 화면엔 그 자리에 오류가 뜬다(board 스킬 '세션이 짜는 화면')", file=sys.stderr)
+    if d is not None and unread(d):   # 일하는 중에 사용자가 또 보냄 — 보드가 쉴 때까지 들고 있다(12-08 #478: 그 말 뒤에 엉뚱한 ⇒ 가 붙었다)
+        print("알림: 아직 안 받은 [보내기]가 있다 — 이 턴을 끝내면 들어온다. 지금 쓰는 ⇒ 가 그 말의 답처럼 읽히지 않게 확인", file=sys.stderr)
     try:
         if a.now:
             # 12-07 #474 사용자 "왜 항상 ㄱ 라고 쓰라고 하는지" — 옛 규칙을 실은 채 떠 있는 세션이 아직 'ㄱ' 를 요구한다. 답은 아무 말이나 된다.
@@ -2178,6 +2195,8 @@ def cmd_say(a):
         print(f"끝 안 함: PR {nums} 이 아직 열려 있다 — 머지·닫힘을 보드가 이 세션에 알린다. 그때 정리하고 닫는다(상관없는 PR 이면 --unpr).", file=sys.stderr)
     elif a.done:
         text = set_meta(text, "status", "끝"); did.append("끝")
+    elif a.ask and split(text)[0].get("status", "") in DONE:   # 끝난 작업에 새 질문 — 그대로면 '끝난 작업' 목록에 묻혀 안 보인다
+        text = set_meta(text, "status", "진행 중"); did.append("다시 엶")
     if not did:
         sys.exit("고칠 것이 없습니다 — --now·--report·--memo·--answer·--decide·--ask·--done 중 하나 이상")
     write(f, text)
