@@ -224,7 +224,10 @@ def turn(status, ents):
     return "claude" if ents and ents[-1]["who"] == "me" else "me"
 
 
-OPT = re.compile(r"(?:^|(?<=\s))(?:[-*]\s+)?(\*\*)?([A-H])(?:\*\*)?\s+(?=\S)")
+# 글자 뒤 모양: `A 이름` · `A: 이름` · `A) 이름` · `A. 이름` · `A(추천): 이름` — 세션마다 쓰는 모양이 달라 모양을 맞추라는 지시로는 안 지켜졌다
+# (12-08 #487 맥 세션 `- A(추천): …` 에 단추가 안 생김). 그래서 지시 대신 흔한 모양을 다 읽는다
+OPT = re.compile(r"(?:^|(?<=\s))(?:[-*]\s+)?(\*\*)?([A-H])(?:\*\*)?(?:\s*[:：)]\s*|\.\s+|\s+|(?=[(（]))(?=\S)")
+OPT_REC = re.compile(r"[(（]\s*(?:추천|권장)[^)）]*[)）]\s*[:：.]?\s*")
 
 
 def split_dot(ln):
@@ -250,6 +253,9 @@ def choices(desc):
                 segs.append((m.group(2), bool(m.group(1)), part[m.end():], n, part[:m.start()].strip() if i == 0 else ""))
     out = []
     for key, bold_open, rest, n, lead in segs:
+        if r := OPT_REC.match(rest):   # `A(추천): 이름` — 추천 표시를 떼고 이름부터
+            rest = rest[r.end():] + " (추천)" if r.end() < len(rest) else rest
+        rest = re.sub(r"^(?:—|–|-|:|：)\s+", "", rest)   # `A — 이름`·`A(추천) — 이름`
         if key == "A":
             if len(out) >= 2:
                 break
