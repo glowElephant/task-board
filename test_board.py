@@ -422,6 +422,7 @@ assert "### [ ] Q5. 또 Q4" in _t and _t.count("Q4.") == 1, _t
 board.main(["say", "말하기", "--memo", "받았습니다(아래 '알려 드릴 것', 아래 Q5)", "--now", "위 '알려 드릴 것' 참고"])   # 칸 위치는 쓰는 칸 기준(12-07 #472)
 _t = (board.BOARD / "말하기" / "task.md").read_text()
 assert "⇒ 받았습니다(위 '알려 드릴 것', 위 Q5)" in _t and "지금: 아래 '알려 드릴 것' 참고" in _t, _t
+assert [e["text"][:5] for e in next(b for b in blocks(_t) if b["type"] == "memo")["entries"][-2:]] == ["받았습니다", "받았습니다"]   # 연달아 한 말은 말풍선 둘(12-08 #483)
 board.main(["say", "말하기", "--now", "⛔ 막힘: 환경 x — 메모에 'ㄱ' 쓰고 [보내기]"])                       # 특정 낱말을 요구하지 않는다(12-07 #474)
 assert "지금: ⛔ 막힘: 환경 x — 메모에 한마디 쓰고 [보내기]" in (board.BOARD / "말하기" / "task.md").read_text()
 print("say ok")
@@ -577,7 +578,7 @@ board.BOARD = _real_board
 print("parts ok")
 
 # 결정된 질문에 덧붙인 말도 배달(12-07 #478) · '⇒' 를 붙여 넘겨도 하나만
-assert board.say_lines("⇒ ⇒ 답") == ["⇒ 답"] and board.say_lines("답\n둘째") == ["⇒ 답", "둘째"]
+assert board.say_lines("⇒ ⇒ 답") == ["", "⇒ 답"] and board.say_lines("답\n둘째") == ["", "⇒ 답", "둘째"]
 _t2 = _pl2.Path(_tf2.mkdtemp()) / "결정뒤"; _t2.mkdir()
 (_t2 / "task.md").write_text(DOC.replace("### [v] Q3. 끝난 것\n-> ㅇㅋ", "### [v] Q3. 끝난 것\n-> ㅇㅋ\n⇒ 반영\n-> 그런데 이건?"), encoding="utf-8")
 board.send(_t2, ["Q3"])

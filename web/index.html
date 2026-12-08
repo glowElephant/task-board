@@ -723,11 +723,15 @@ async function open(id, keepScroll, jump) {
     api('/api/read', { id }).then(() => refreshList(true)).catch(() => {});
 }
 
+// Enter = 보내기, Shift+Enter = 줄바꿈(12-08 #483 사용자). 한글 조합 중 Enter 는 글자 확정이라 건너뛴다. 폰은 Shift 가 없어 Enter = 줄바꿈 그대로
+const sendKey = e => e.key === 'Enter' && (e.ctrlKey || e.metaKey || (!coarse && !e.shiftKey && !e.altKey && !e.isComposing && e.keyCode !== 229));
 function saveRow(onSave, onSend, hint, msg) {
   const ok = h('span', { className: 'ok', textContent: msg || '' });
   const save = h('button', { type: 'button', textContent: '저장', title: '문서에만 적습니다 — 세션은 안 깨웁니다' });
   const send = onSend ? h('button', { type: 'button', className: 'primary', textContent: '보내기', title: '저장하고 그 세션을 깨웁니다 — 세션이 읽고 반영' }) : null;
+  let busy = false;   // Enter 연타·두 번 누름이 두 번 보내지 않게
   const run = async (fn, label) => {
+    if (busy) return; busy = true;
     try { await fn(); if (ok.isConnected) ok.textContent = label; }
     catch (e) {
       ok.textContent = '실패: ' + e.message;
@@ -735,6 +739,7 @@ function saveRow(onSave, onSend, hint, msg) {
         title: '세션이 다시 켜져 이 작업을 다시 올릴 때 읽고 넣습니다',
         onclick: async ev => { ev.target.disabled = true; try { await e.leave(); ok.textContent = '남겼습니다 — 세션이 다시 켜지면 넣습니다'; ev.target.remove(); } catch (x) { ok.textContent = '실패: ' + x.message; ev.target.disabled = false; } } }));
     }
+    finally { busy = false; }
   };
   save.onclick = () => run(onSave, '저장됨');
   if (send) send.onclick = () => run(onSend, '보냄 —세션이 읽습니다');
@@ -770,9 +775,9 @@ function editor(key, value, tid, placeholder, onSave, onSend) {
   const stamp = () => new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
   const done = (fn, msg) => async () => { cur = await fn(ta.value); delete drafts[key]; keepDrafts(); okMsg[key] = `${msg} ${stamp()}`; await refreshList(true); paint(); };
   const r = saveRow(done(onSave, '저장됨 — 대화에 올렸습니다'), onSend && done(onSend, '보냄 — 세션이 읽고 반영합니다'),
-    tid ? (coarse ? '저장 = 여기에만 · 보내기 = 세션이 읽고 반영' : '저장 = 여기에만 · 보내기 = 세션이 읽고 반영 · 이미지 Ctrl+V · Ctrl+Enter 보내기') : '', okMsg[key]);
+    tid ? (coarse ? '저장 = 여기에만 · 보내기 = 세션이 읽고 반영' : '저장 = 여기에만 · 보내기 = 세션이 읽고 반영 · 이미지 Ctrl+V · Enter 보내기 · Shift+Enter 줄바꿈') : '', okMsg[key]);
   ta.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && r.send) { e.preventDefault(); r.send.click(); }
+    if (sendKey(e) && r.send) { e.preventDefault(); r.send.click(); }
     if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); r.save.click(); }
   });
   if (upload) {   // 폰엔 붙여넣기가 불편하다 — 사진 고르기
@@ -972,7 +977,7 @@ async function renderNew() {
       await refreshList(true); go(r.id);
     } catch (e) { ok.textContent = '실패: ' + e.message; go_.disabled = false; }
   };
-  ta.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go_.click(); } });
+  ta.addEventListener('keydown', e => { if (sendKey(e)) { e.preventDefault(); go_.click(); } });
   page.replaceChildren(backBtn(), h('h1', { textContent: '새 작업 맡기기' }),
     h('div', { className: 'newform' },
       ss.length ? h('label', { className: 'field' }, h('span', { textContent: '세션' }), sel)
@@ -980,7 +985,7 @@ async function renderNew() {
       h('label', { className: 'field' }, h('span', { textContent: '제목' }), title),
       h('div', { className: 'field' }, h('span', { textContent: '할 일' }), ta, prev),
       h('label', { className: 'check' }, bell, h('span', { textContent: '🔔 끝나면 슬랙으로도 알림' })),
-      h('div', { className: 'row' }, h('span', { className: 'hint', textContent: coarse ? '맡기면 그 세션이 바로 깨어나 시작합니다' : '맡기면 그 세션이 바로 깨어나 시작합니다 · Ctrl+Enter 맡기기' }),
+      h('div', { className: 'row' }, h('span', { className: 'hint', textContent: coarse ? '맡기면 그 세션이 바로 깨어나 시작합니다' : '맡기면 그 세션이 바로 깨어나 시작합니다 · Enter 맡기기 · Shift+Enter 줄바꿈' }),
         ok, h('button', { type: 'button', textContent: '사진', onclick: () => pick.click() }), go_, pick)));
   title.focus();
 }

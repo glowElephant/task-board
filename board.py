@@ -2317,9 +2317,10 @@ def wordy(t, where):
 
 
 def say_lines(t):
-    """세션 말 → `⇒ 첫 줄` + 빈 줄 없이 이어지는 줄(화면이 한 말로 읽는다)."""
+    """세션 말 → 빈 줄 + `⇒ 첫 줄` + 빈 줄 없이 이어지는 줄(화면이 한 말로 읽는다).
+    앞 빈 줄 = 말 나눔 — 없으면 앞 세션 말에 붙어 한 말풍선·옛 시각으로 보였다(12-08 #483 '고치는중 하고 답이 없는데')."""
     ls = [l for l in t.strip().split("\n") if l.strip()]
-    return ["⇒ " + re.sub(r"^(?:⇒\s*)+", "", ls[0])] + ls[1:] if ls else []   # 세션이 '⇒ …' 로 넘겨도 하나만(12-07 '⇒ ⇒')
+    return ["", "⇒ " + re.sub(r"^(?:⇒\s*)+", "", ls[0])] + ls[1:] if ls else []   # 세션이 '⇒ …' 로 넘겨도 하나만(12-07 '⇒ ⇒')
 
 
 # 12-07 #472: 메모 답이 "(아래 '알려 드릴 것')" 이라 쓰는데 메모는 화면 맨 아래라 실은 위다(문서 44곳). 세션이 기억하지 않아도
@@ -2422,7 +2423,7 @@ def cmd_say(a):
                 ls = text.split("\n"); s0, e0 = (_item_range(ls, qid) if qid != MEMO else (0, len(ls)))
                 tail = next((x.strip() for x in reversed(ls[s0:e0]) if x.strip()), "")
                 if qid not in {x[0] for x in a.answer} and tail != UI_DONE:   # 차례를 사용자에게(연달아 바꾸면 한 줄만) — 이 줄이 없으면 그 질문은 계속 '세션 차례'·'보냄' 표시
-                    text = append_lines(text, qid, [UI_DONE])
+                    text = append_lines(text, qid, ["", UI_DONE])
             except ValueError as e:
                 sys.exit(str(e))
         for qid in a.decide:
