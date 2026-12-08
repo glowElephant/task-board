@@ -231,6 +231,7 @@ assert board.until("03:00 회차", _b, _b) == _at(2026, 11, 18, 3, 0) and board.
 assert board.until("11-16 03:00 끝남 · 3시간 걸림", _b, _b) is None and board.until("x", _b, _b) is None
 assert board.until("11-18 03:00", _b, _at(2026, 11, 18, 4, 0)) is None   # 지나면 다시 멈춤 판정
 assert board.until("01-02 09:00", _at(2026, 12, 30, 9, 0), _at(2026, 12, 30, 9, 0)) == _at(2027, 1, 2, 9, 0)
+assert board.until("자동 리포트 켜짐(09:35)", _at(2026, 12, 8, 9, 36), _at(2026, 12, 8, 9, 37)) is None   # 조금 전 시각 = 한 일, 예약 아님(#483)
 # 검색: 끝난 작업까지, 본문(답)에서도, 낱말 모두(AND)·대소문자 무시, 숨김(local) 빠짐, 미리보기는 걸린 줄에서 머리표 뗀 것
 (board.BOARD / "찾기끝").mkdir(); (board.BOARD / "찾기끝" / "task.md").write_text("---\ntitle: 키 바꾸기\nstatus: 끝\n---\n## 메모\n-> Keystore 비번은 어디?\n")
 (board.BOARD / "찾기숨김").mkdir(); (board.BOARD / "찾기숨김" / "task.md").write_text("---\ntitle: 숨김\nstatus: 진행 중\n---\nkeystore 비번\n")

@@ -188,8 +188,10 @@ def until(line, base, now=None):
                     t = t.replace(year=b.year + 1)
             else:
                 t = b.replace(hour=h, minute=m, second=0, microsecond=0)
-                if t <= b:
+                if t <= b - datetime.timedelta(hours=3):   # 밤 23시에 쓴 "07:00" = 내일 아침
                     t += datetime.timedelta(days=1)
+                elif t <= b:   # 조금 전 시각은 이미 한 일(예: "켜짐(09:35)") — 내일 예약으로 읽어 '예약 12-09 09:35'가 떴다(12-08 #483)
+                    continue
         except ValueError:   # 24:00·13월 같은 것
             continue
         if t.timestamp() > now:
