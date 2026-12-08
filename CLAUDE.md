@@ -169,9 +169,6 @@ board list; board url <작업>
   - 밖의 문에선 `/mcp`·`/api/channels` 403(로그인해도) — [보내기]가 세션에 '사용자 말'로 들어가고 세션은 이 PC 에서 명령을 실행한다. 그래서 암호 대신 슬랙 코드.
   - 밖의 문에선 `local: yes` 작업을 없는 작업처럼(회사 결재 자료 — 원래 아티팩트로 안 보내던 것). 이 PC 화면엔 보인다.
   - 폐기: 6자리 고정 암호 + 0.0.0.0(11-11) — 평문 HTTP 였고 사내망 다른 IP 로도 열렸다. 터널이 https 를 대신하고 밖의 문은 127.0.0.1 만 연다.
-  - **12-08 회사 도메인으로 옮김(#503)**: `board.rbq.rainbow-robotics.com` → 회사 EC2 caddy(TLS) → 이 PC 가 연 역방향 SSH 터널(`board-rbq-tunnel.service`,
-    `rbq-tunnel@13.124.214.96`, EC2 127.0.0.1:18620 → 이 PC :8771, 키 `~/.ssh/rbq-board-tunnel` 은 18620 만 열 수 있다). 설정은 RBQ-webrtc `SETUP.md` "작업 보드".
-    `BOARD_PUBLIC_URL` 도 새 이름. 손님 IP 는 caddy 가 덮어써 주는 `X-Real-Ip` — `Cf-*` 머리는 caddy 길에선 손님이 지어 보낼 수 있으니 옛 Cloudflare 터널(`board-tunnel.service`)을 내리면 `ip()`·`plain()` 에서 뺀다.
 - **알림은 둘**(11-12 사용자 "알림도 빼자… 보지도 않아… 알림버튼 눌러서 그 테스크 끝나면" → 같은 날 "세션이 끝날 때마다 알림이 상단에… 너무 자주… 이 PC 에서 task 가 끝나면 상단에 · 엄청 화려하게 · 세션마다 달라도 · 특징적이게").
   - 🔔 = 작업 화면에서 켜면 `.bell`, `ring_done` 이 1.5초마다 보다가 문서 status 가 끝이면 슬랙 DM 한 번 보내고 `.bell` 을 지운다(실패하면 1분 뒤 다시). 폰용.
   - 이 PC 배너 = 모든 작업이 진행 중 → 끝 으로 바뀌는 순간(`watch_done`, 문서 mtime 캐시) `popup.py` 를 띄운다(줄을 세워 하나씩). 서버 시작 때는 기록만.
