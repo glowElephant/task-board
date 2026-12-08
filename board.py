@@ -1329,7 +1329,7 @@ def issue_poll():
     body = "\n".join(f"- #{no_of(r['tid']) or ''} {r['tid']} ({r['at'][11:]}): {r['why']}\n  글: {r['text']}" for r in new)
     msg = {"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": {"meta": {"task": box[0]}, "content":
            f"(보드 자동 리포트 — 사용자가 보낸 말이 아니다. 사용자가 캡처로 알려 주지 않게 보드가 잡은 이상한 상황, #{no})\n{body}\n"
-           f"→ 보드·스킬로 막을 일이면 고치고, 그 세션 몫이면 그 세션에 넘기고(ListAgents → SendMessage), 아무 일 아니면 넘김. 한 일은 board say {no} --report 로 한 줄씩."}}
+           f"→ 보드·스킬로 막을 일이면 고치고, 그 세션 몫이면 그 세션에 넘기고(ListAgents → SendMessage), 아무 일 아니면 넘김. 고쳤거나 넘겼을 때만 board say {no} --report 로 한 줄 — 받는 작업은 닫혀 있어도 되고(리포트는 계속 온다), 아무 일 아닌 건 안 남긴다(남기면 사용자 목록에 '새'로 다시 뜬다, 12-08 #483 '계속 띄워놓는거야?')."}}
     sent = 0
     with _chans_lock:
         for m in chan_targets(box[2]):
