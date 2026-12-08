@@ -1703,7 +1703,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def public(self):
-        """밖에서 보는 문(BOARD_PUBLIC_PORT)으로 온 요청인가 — 그 문은 Cloudflare 터널만 붙는다(127.0.0.1 에만 연다)."""
+        """밖에서 보는 문(BOARD_PUBLIC_PORT)으로 온 요청인가 — 그 문엔 터널만 붙는다(127.0.0.1 에만 연다): 회사 EC2 caddy 가 받는
+        board.rbq.rainbow-robotics.com(이 PC 가 연 SSH 터널, 12-08 #503)과, 내리기 전까지 옛 Cloudflare 터널(board.glowelephant.site)."""
         return getattr(self.server, "public", False)
 
     def remote(self):
@@ -1715,7 +1716,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.public() and '"scheme":"http"' in (self.headers.get("Cf-Visitor") or "").replace(" ", "")
 
     def ip(self):
-        return (self.headers.get("Cf-Connecting-Ip") if self.public() else None) or self.client_address[0]
+        # X-Real-Ip 는 EC2 caddy 가 덮어써 넘긴다. Cf-Connecting-Ip 는 옛 Cloudflare 길 — 그 터널을 내리면 뺀다(caddy 길에선 손님이 지어 보낼 수 있다)
+        h = self.headers
+        return ((h.get("X-Real-Ip") or h.get("Cf-Connecting-Ip")) if self.public() else None) or self.client_address[0]
 
     def cookie(self):
         c = http.cookies.SimpleCookie()
