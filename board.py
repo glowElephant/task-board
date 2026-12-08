@@ -2308,8 +2308,11 @@ def cmd_say(a):
                 sys.exit(f"{name}: 그림 없이 글만 {n}자 — 사용자는 글을 쭉 읽지 않는다(12-08). 간단한 건 두세 줄로 줄이고, 설명이 필요한 건"
                          " 표 · 흐름도(```mermaid) · 캡처(![](img/…png)) · 움직이는 GIF · a2ui 카드로 보여 준다(board 스킬 '보여 주기')."
                          " 정말 글이어야 하면(경로·이름 목록 등) --plain")
-    for t in [a.now, a.ask, a.memo, a.report, *(x[1] for x in a.answer)]:
+    for i, t in enumerate([a.now, a.ask, a.memo, a.report, *(x[1] for x in a.answer)]):
+        t = t and re.sub(r"```[\s\S]*?```", "", t)   # 그림·코드 안 글은 안 본다(12-08 #484 mermaid 안 ⛔ 를 막힘으로 잡음)
         for rx, why in ISSUE_SAY if t else ():
+            if "⛔" in rx.pattern and i:   # 막힘은 '지금' 줄에서만
+                continue
             if m := rx.search(t):
                 line = next((x for x in t.split("\n") if m.group(0) in x), t)
                 issue(f.parent.name if d is not None else a.task, why, line)

@@ -702,6 +702,8 @@ assert board.issue_inbox()[0] == "받는곳"
 with _cl2.redirect_stdout(_io2.StringIO()):
     board.main(["say", "일터", "--now", "⛔ 막힘 — #481 에 'ㄱ' 보내시면 넣고 재기동"])
 board.send(_ib / "일터", ["메모"], "내가 물어본거 왜 대답을 안해?")
+with _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "일터", "--memo", "그림:\n```mermaid\nflowchart LR\n a[⛔ 막힘 남음] --> b\n```"])   # 그림 속 ⛔ 는 리포트 안 함
 board.issue("받는곳", "자기 것", "안 잡혀야 함")
 _rs = [json.loads(x) for x in (_ib / ".issues.jsonl").read_text(encoding="utf-8").splitlines()]
 assert sorted(r["why"][:6] for r in _rs) == sorted(["사용자에게 ", "세션이 막힘", "사용자가 문"]), _rs
