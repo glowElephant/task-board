@@ -259,6 +259,14 @@ assert _get("/api/task?id=" + _ur.quote("캐시"), **{"If-None-Match": '"other"'
 _c, _hd, _ = _get("/files/" + _ur.quote("캐시") + "/img/a.png?v=1"); assert _c == 200 and "immutable" in _hd["Cache-Control"], _hd
 assert _get("/files/" + _ur.quote("캐시") + "/img/a.png")[1]["Cache-Control"] == "private, no-cache"
 assert _get("/api/task?id=" + _ur.quote("없다"))[1]["Cache-Control"] == "no-store"
+# 바로 알림(/api/events, 12-08 #478 ④): 문서가 바뀌면 지킴이가 n 을 올리고 열린 연결에 'data: n' 이 곧바로 온다
+_th.Thread(target=board.watch_loop, args=(0.05,), daemon=True).start(); board.time.sleep(0.3)
+_es = _ur.urlopen(_base + "/api/events", timeout=3)
+assert _es.headers["Content-Type"] == "text/event-stream", dict(_es.headers)
+board.time.sleep(0.1); _t0 = board.time.time()
+(board.BOARD / "캐시" / "task.md").write_text("---\ntitle: 캐시\nstatus: 진행 중\n---\n## 메모\n-> 바뀜\n")
+_line = _es.readline(); assert _line.startswith(b"data: ") and board.time.time() - _t0 < 1, (_line, board.time.time() - _t0)
+_es.close()
 _srv.shutdown()
 print("ok")
 

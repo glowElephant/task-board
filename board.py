@@ -1330,6 +1330,44 @@ def issue_poll():
         print(f"[리포트] {len(new)}건 → #{no}", flush=True)
 
 
+_ev = {"n": 0, "cond": threading.Condition()}
+
+
+def watch_sig():
+    """보드가 바뀌었나 — 작업 폴더·task.md·.sent·.seen 의 mtime, 세션 상태, 채널 연결·바쁨. 무엇이 바뀌었는지는 모른다(화면이 목록을 다시 받는다).
+    작업 485개에 약 10ms — 목록 한 번(0.19초·518KB)보다 훨씬 싸다."""
+    out = []
+    try:
+        names = sorted(e.name for e in os.scandir(BOARD) if e.is_dir())
+    except OSError:
+        names = []
+    for n in names:
+        for f in ("", "/task.md", "/.sent", "/.seen"):
+            try:
+                out.append(os.stat(f"{BOARD}/{n}{f}").st_mtime_ns)
+            except OSError:
+                out.append(0)
+    with _chans_lock:
+        ch = sorted((m, chan_busy(c)) for m, c in _chans.items() if c["q"] is not None)
+    return hash((tuple(names), tuple(out), tuple(sorted(live().items())), tuple(ch)))
+
+
+def watch_loop(interval=0.4):
+    """바뀌면 /api/events 로 화면에 바로 알린다 — 화면의 2초 묻기 대신(12-08 #478 ④ "바뀌면 바로 밀어 줌")."""
+    last = None
+    while True:
+        try:
+            sig = watch_sig()
+            if sig != last:
+                last = sig
+                with _ev["cond"]:
+                    _ev["n"] += 1
+                    _ev["cond"].notify_all()
+        except Exception as e:   # 지킴이가 죽으면 화면이 2초 묻기로만 돈다 — 죽지 않게
+            print(f"[watch] {e}", flush=True)
+        time.sleep(interval)
+
+
 def chan_loop(interval=1.5):
     while True:
         time.sleep(interval)
@@ -1916,6 +1954,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(search(q.get("q", ""), self.hidden))
             if u.path == "/api/usage":
                 return self.reply(usage())
+            if u.path == "/api/events":   # 바뀌면 바로 'data: n' — 화면은 받으면 목록을 다시 받는다. 25초마다 빈 알림(밖의 문이 조용한 연결을 끊지 않게)
+                self.send_response(200)
+                for k, v in (("Content-Type", "text/event-stream"), ("Cache-Control", "no-store"), ("X-Accel-Buffering", "no"), ("Connection", "close")):
+                    self.send_header(k, v)
+                self.end_headers()
+                self.close_connection, n = True, _ev["n"]
+                try:
+                    while True:
+                        with _ev["cond"]:
+                            _ev["cond"].wait_for(lambda: _ev["n"] != n, timeout=25)
+                            m = _ev["n"]
+                        self.wfile.write(f"data: {m}\n\n".encode() if m != n else b": ping\n\n")
+                        self.wfile.flush()
+                        n = m
+                except OSError:   # 화면을 닫음
+                    return
             if u.path == "/api/tasks":
                 return self.reply([s for s in map(summary, all_ids()) if not (self.public() and s.get("local"))])
             if u.path == "/api/task":
@@ -2027,6 +2081,7 @@ def serve():
     watch_done(first=True)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=chan_loop, daemon=True).start()
+    threading.Thread(target=watch_loop, daemon=True).start()
     threading.Thread(target=pop_loop, daemon=True).start()
     threading.Thread(target=pr_loop, daemon=True).start()
     msg = f"Task Board: http://localhost:{PORT}  (문서 {BOARD})"
