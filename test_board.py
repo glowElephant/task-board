@@ -693,3 +693,28 @@ with _cl2.redirect_stdout(_io2.StringIO()):
 assert "보여 준다" in board.report_text("미리", _t5, channel=True)   # 받을 때마다 안내
 board.BOARD = _real_board
 print("wall ok")
+
+# 이상한 상황 자동 리포트(12-08 #483) — 받는 곳(issues: yes) 세션에 '(보드 자동 리포트)', 받는 곳 자신 것은 안 잡음
+_ib = _pl2.Path(_tf2.mkdtemp()); board.BOARD = _ib
+for _n, _m in (("받는곳", "issues: yes\n"), ("일터", "")):
+    (_ib / _n).mkdir(); (_ib / _n / "task.md").write_text(DOC.replace("---\n", "---\n" + _m, 1) if _m else DOC, encoding="utf-8")
+assert board.issue_inbox()[0] == "받는곳"
+with _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "일터", "--now", "⛔ 막힘 — #481 에 'ㄱ' 보내시면 넣고 재기동"])
+board.send(_ib / "일터", ["메모"], "내가 물어본거 왜 대답을 안해?")
+board.issue("받는곳", "자기 것", "안 잡혀야 함")
+_rs = [json.loads(x) for x in (_ib / ".issues.jsonl").read_text(encoding="utf-8").splitlines()]
+assert sorted(r["why"][:6] for r in _rs) == sorted(["사용자에게 ", "세션이 막힘", "사용자가 문"]), _rs
+assert "'ㄱ'" not in (_ib / "일터" / "task.md").read_text(encoding="utf-8") and "아무 말이나 보내시면" in (_ib / "일터" / "task.md").read_text(encoding="utf-8")   # 리포트하고 글은 바꿔 씀
+with _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "일터", "--report", "넣고 재기동함", "--done"])   # 지금 줄(⛔)을 안 고치고 닫음 → 보드가 '끝'으로 + 리포트
+assert board.doing(board.brief(board.split((_ib / "일터" / "task.md").read_text(encoding="utf-8"))[1])).startswith("끝")
+assert "안 고치고 닫음" in (_ib / ".issues.jsonl").read_text(encoding="utf-8")
+_qi = _qu.Queue(); board._chans["mi"] = {"q": _qi, "pid": 0}
+_ct = board.chan_targets; board.chan_targets = lambda meta: ["mi"] if meta.get("issues") == "yes" else []
+with _cl2.redirect_stdout(_io2.StringIO()):
+    board.issue_poll(); board.issue_poll()
+_c = _qi.get_nowait()["params"]["content"]
+assert _qi.empty() and "보드 자동 리포트" in _c and "'ㄱ'" in _c and "왜 대답을 안해" in _c, _c   # 한 번에 묶어서, 한 번만
+board.chan_targets = _ct; del board._chans["mi"]; board.BOARD = _real_board
+print("issue ok")

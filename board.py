@@ -850,6 +850,8 @@ def send(d, items, text=None):
     said = old.get("said", []) + ([[i, text] for i in items] if text else [])
     (d / ".sent").write_text(json.dumps({"at": now(), "items": list(dict.fromkeys(old.get("items", []) + items)), "said": said},
                                         ensure_ascii=False), encoding="utf-8")
+    if text and ISSUE_USER.search(text):
+        issue(d.name, "사용자가 문제·불만을 말함", text)
 
 
 def slug(title):
@@ -1248,11 +1250,91 @@ def deliver():
         print(f"[채널] {tid} → {n}곳", flush=True)
 
 
+# ── 이상한 상황 → 보드 담당 세션(12-08 #483) ──────────────────────────────────────────────
+# 사용자 "뭔가 이슈있는 상황 나올때마다 니가 리포트받아서 수정하던지 패싱하던지 해야할듯 매번내가 이렇게 알려주는게 아니고".
+# 받는 곳 = 문서 머리 `issues: yes` 인 작업. 세션 글(say)·사용자 글(send)·오래 무응답을 잡아 그 작업 세션에 '(보드 자동 리포트)'.
+ISSUE_SAY = [(re.compile(r"['\"‘“]ㄱ+['\"’”]\s*(?:을|를|으로|로|라고|만)?\s*(?:보내|쓰|써|입력|눌|올)"), "사용자에게 특정 낱말('ㄱ')을 요구함 — 답은 아무 말이나 된다(12-07 #474)"),
+             (re.compile(r"정정\s*[:：]|틀렸습니다|잘못 (?:전했|알려|말씀)"), "세션이 앞서 한 말을 정정함 — 틀린 걸 전했다"),
+             (re.compile(r"⛔"), "세션이 막힘(⛔) — 같은 막힘이 되풀이되면 구조로 풀 것")]
+ISSUE_USER = re.compile(r"왜\s*(?:대답|답|안|못)|대답도|답이\s*없|안\s*되잖|또\s*(?:안|이래|그러)|몇\s*번째|이상한데|딱딱|패싱|매번\s*내가|이런\s*케이스")
+ISSUE_LATE = 600   # 사용자 말이 배달된 뒤 이만큼(초) 세션 답이 없으면 리포트 — "답은 바로"(12-08)
+_issue_late = set()
+
+
+def issue_inbox():
+    for tid in all_ids():
+        if tid.startswith("txt:"):
+            continue
+        try:
+            f, d = resolve(tid)
+            meta = split(f.read_text(encoding="utf-8", errors="replace"))[0]
+        except (KeyError, OSError, ValueError):
+            continue
+        if meta.get("issues") == "yes":
+            return tid, d, meta
+    return None
+
+
+def issue(tid, why, text):
+    """리포트 한 줄을 쌓는다 — say(세션 프로세스)에서도 서버에서도 부른다. 보내기는 서버 회차(issue_poll)."""
+    box = issue_inbox()
+    if not box or tid == box[0]:
+        return
+    with (BOARD / ".issues.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": now(), "tid": tid, "why": why, "text": " ".join(text.split())[:300]}, ensure_ascii=False) + "\n")
+
+
+def issue_poll():
+    """쌓인 리포트를 받는 곳 세션에 넣는다(일하는 중이어도 — 승인 아닌 알림). 못 넣으면 다음 회차에 다시. 오래 무응답도 여기서 잡는다."""
+    box = issue_inbox()
+    if not box:
+        return
+    for tid in all_ids():
+        if tid.startswith("txt:") or tid == box[0]:
+            continue
+        try:
+            d = resolve(tid)[1]
+            s = summary(tid)
+            seen = (d / ".seen").stat().st_mtime
+        except (KeyError, OSError, ValueError, TypeError):
+            continue
+        key = (tid, seen)
+        if (s.get("waiting") and not s.get("unread") and s.get("status") not in DONE and ISSUE_LATE < time.time() - seen < 7200   # 옛 작업은 안 봄
+                and key not in _issue_late):
+            _issue_late.add(key)
+            issue(tid, f"사용자 말에 {ISSUE_LATE // 60}분 넘게 세션 답 없음", "; ".join(s.get("asks", [])) or "(질문·메모 — 문서 확인)")
+    log, pos = BOARD / ".issues.jsonl", BOARD / ".issues.pos"
+    try:
+        lines = log.read_text(encoding="utf-8").splitlines()
+        at = int(pos.read_text(encoding="utf-8")) if pos.exists() else 0
+    except (OSError, ValueError):
+        return
+    new = [json.loads(x) for x in lines[at:] if x.strip()]
+    if not new:
+        return
+    no = no_of(box[0])
+    body = "\n".join(f"- #{no_of(r['tid']) or ''} {r['tid']} ({r['at'][11:]}): {r['why']}\n  글: {r['text']}" for r in new)
+    msg = {"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": {"meta": {"task": box[0]}, "content":
+           f"(보드 자동 리포트 — 사용자가 보낸 말이 아니다. 사용자가 캡처로 알려 주지 않게 보드가 잡은 이상한 상황, #{no})\n{body}\n"
+           f"→ 보드·스킬로 막을 일이면 고치고, 그 세션 몫이면 그 세션에 넘기고(ListAgents → SendMessage), 아무 일 아니면 넘김. 한 일은 board say {no} --report 로 한 줄씩."}}
+    sent = 0
+    with _chans_lock:
+        for m in chan_targets(box[2]):
+            c = _chans.get(m)
+            if c and c.get("q") is not None:
+                c["q"].put(msg); sent += 1
+    if sent:
+        pos.write_text(str(len(lines)), encoding="utf-8")
+        print(f"[리포트] {len(new)}건 → #{no}", flush=True)
+
+
 def chan_loop(interval=1.5):
     while True:
         time.sleep(interval)
         try:
             deliver()
+            if int(time.time() / interval) % 7 == 0:   # 10초쯤마다
+                issue_poll()
             stamp_all()
             watch_done()
             ring_done()
@@ -2106,11 +2188,20 @@ def cmd_wait(a):
     return 3
 
 
+def close_now(text, tid):
+    """닫는데 '지금' 줄이 '끝' 이 아니면 '끝' 으로 바꾸고 리포트 — 12-08 #484 "다됐는데 지금하고있는일 안바꿈"(⛔ 막힘 줄이 끝난 뒤에도 남았다)."""
+    now = doing(brief(split(text)[1]))
+    if not now or re.match(r"\s*(?:지금:\s*)?끝", now):
+        return text
+    issue(tid, "세션이 '지금' 줄을 안 고치고 닫음 — 보드가 '끝'으로 바꿈", now)
+    return set_now(text, "끝 — 결과는 '알려 드릴 것'")
+
+
 def cmd_done(a):
     f, d = resolve(a.task)
     if nums := not_done(d):
         sys.exit(f"끝 안 함: PR {nums} 이 아직 열려 있다 — 머지·닫힘을 보드가 이 세션에 알린다. 그때 정리하고 닫는다(이 작업과 상관없는 PR 이면 board say --unpr).")
-    write(f, set_meta(f.read_text(encoding="utf-8"), "status", "끝"))
+    write(f, close_now(set_meta(f.read_text(encoding="utf-8"), "status", "끝"), f.parent.name))
     print(f"끝으로 표시: #{no_of(a.task)} {a.task}")
 
 
@@ -2217,6 +2308,16 @@ def cmd_say(a):
                 sys.exit(f"{name}: 그림 없이 글만 {n}자 — 사용자는 글을 쭉 읽지 않는다(12-08). 간단한 건 두세 줄로 줄이고, 설명이 필요한 건"
                          " 표 · 흐름도(```mermaid) · 캡처(![](img/…png)) · 움직이는 GIF · a2ui 카드로 보여 준다(board 스킬 '보여 주기')."
                          " 정말 글이어야 하면(경로·이름 목록 등) --plain")
+    for t in [a.now, a.ask, a.memo, a.report, *(x[1] for x in a.answer)]:
+        for rx, why in ISSUE_SAY if t else ():
+            if m := rx.search(t):
+                line = next((x for x in t.split("\n") if m.group(0) in x), t)
+                issue(f.parent.name if d is not None else a.task, why, line)
+    # 특정 낱말('ㄱ') 요구는 리포트 뒤 글에서 바꿔 쓴다 — 옛 규칙을 실은 세션이 쓰고 다른 세션이 그대로 옮겼다(12-08 #477→#483 캡처)
+    unk = lambda t: t and re.sub(r"['\"‘“]ㄱ+['\"’”]\s*(?:을|를|으로|로|라고)?\s*(?=보내|쓰|써|입력|눌|올)", "아무 말이나 ", re.sub(
+        r"메모에\s*['\"‘“]?ㄱ+['\"’”]?\s*(?:라고\s*)?(?:쓰고|써서|써)?", "메모에 한마디 쓰고", t))
+    a.now, a.ask, a.memo, a.report = map(unk, (a.now, a.ask, a.memo, a.report))
+    a.answer = [[q, unk(t)] for q, t in a.answer]
     for t in [a.ask, a.memo, a.report, *(x[1] for x in a.answer), *("```a2ui\n" + re.sub(r"^\s*```a2ui[ \t]*\n|\n?```\s*$", "", x[1]) + "\n```" for x in a.ui)]:
         for msg in a2ui_check(t or ""):
             print(f"알림: 화면(a2ui) — {msg}. 화면엔 그 자리에 오류가 뜬다(board 스킬 '세션이 짜는 화면')", file=sys.stderr)
@@ -2292,7 +2393,7 @@ def cmd_say(a):
         text = set_now(text, f"PR {nums} 머지 기다림" + (f" — {rest}" if rest else "")); did.append(f"끝 안 함 — PR {nums} 열림")
         print(f"끝 안 함: PR {nums} 이 아직 열려 있다 — 머지·닫힘을 보드가 이 세션에 알린다. 그때 정리하고 닫는다(상관없는 PR 이면 --unpr).", file=sys.stderr)
     elif a.done:
-        text = set_meta(text, "status", "끝"); did.append("끝")
+        text = close_now(set_meta(text, "status", "끝"), f.parent.name); did.append("끝")
     elif a.ask and split(text)[0].get("status", "") in DONE:   # 끝난 작업에 새 질문 — 그대로면 '끝난 작업' 목록에 묻혀 안 보인다
         text = set_meta(text, "status", "진행 중"); did.append("다시 엶")
     if not did:
