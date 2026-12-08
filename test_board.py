@@ -165,6 +165,30 @@ assert _gate(True, "/api/answer", f"board={tok}", method="POST", origin="https:/
 assert _gate(True, "/api/answer", f"board={tok}", method="POST", origin="https://board.x") == (True, [])
 h, out = _h(True); h.login(f"code={code}".encode()); assert out[-1][0] == 401   # 코드는 한 번만
 board._save_logins({}); assert _gate(True, "/api/tasks", f"board={tok}") == (False, [401])   # 모든 기기 로그아웃
+# 12-08 #496 점검: http(평문)는 https 로 돌리고 로그인 POST 는 거절, 밖의 문 Origin null 거절, 코드 요청은 IP별 3번, 24시간 틀림 20번이면 전부 막고 10·20번에 슬랙
+def _hv(public, scheme, method="GET", ip="1.1.1.1", **k):
+    h, out = _h(public, method=method, **k); h.headers = {**h.headers, "Cf-Visitor": '{"scheme":"%s"}' % scheme, "Cf-Connecting-Ip": ip}; h.path = "/api/tasks"
+    return h, out
+h, out = _hv(True, "http"); assert h.gate("/api/tasks") is False and out[-1][0] == 301 and out[-1][1]["Location"].startswith(("https://", board.PUBLIC_URL or "https://")), out
+h, out = _hv(True, "http", method="POST"); assert h.gate("/api/answer") is False and out[-1][0] == 403
+h, out = _hv(False, "http"); assert h.plain() is False   # 이 PC 문은 상관없음
+assert _gate(True, "/api/answer", f"board={tok}", method="POST", origin="null")[1] in ([401], [403])
+board._save_logins({}); _v = board._logins(); _v[board.hashlib.sha256(b"T2").hexdigest()] = _t.time() + 99; board._save_logins(_v)
+assert _gate(True, "/api/answer", "board=T2", method="POST", origin="null") == (False, [403])
+assert _gate(True, "/api/answer", "board=T2", method="POST", origin="https://board.x") == (True, [])
+board._auth.update(sent=[], by_ip={}, wrong=[]); sent.clear()
+for i in range(4):
+    board._auth["sent"] = [s - 61 for s in board._auth["sent"]]; board._auth["by_ip"] = {k: [s - 61 for s in v] for k, v in board._auth["by_ip"].items()}
+    _hv(True, "https", ip="9.9.9.9")[0].login_code()
+assert len(sent) == 3, sent   # 넷째는 같은 IP 라 막힘
+board._auth["sent"] = [s - 61 for s in board._auth["sent"]]; _hv(True, "https", ip="8.8.8.8")[0].login_code(); assert len(sent) == 4   # 다른 IP 는 됨
+sent.clear(); board._fails.clear()
+for i in range(25):
+    h, out = _hv(True, "https", ip=f"10.0.0.{i}"); h.login(b"code=000001")
+assert out[-1][0] == 429 and len(board._auth["wrong"]) == board.DAY_WRONG, (out, len(board._auth["wrong"]))
+assert [m for m in sent if "틀린 로그인 코드" in m] and len([m for m in sent if "틀린 로그인 코드" in m]) == 2, sent
+h, out = _hv(True, "https", ip="7.7.7.7"); h.login_code(); assert out == [] or out[-1][0] == 429   # 막힌 동안 코드도 안 보냄
+board._auth.update(code="", wrong=[], by_ip={}, sent=[]); board._fails.clear()
 # 🔔: 진행 중이면 안 보내고, 끝이 되면 한 번 보내고 지운다
 (board.BOARD / "t" / ".bell").touch(); sent.clear(); board.ring_done(); assert sent == []
 board.cmd_done(_a.Namespace(task="t")); board.ring_done(); board._rang.clear(); board.ring_done()
@@ -260,6 +284,21 @@ assert list(json.loads(_body)["files"]) == ["img/a.png"], json.loads(_body)["fil
 assert _get("/api/task?id=" + _ur.quote("캐시"), **{"If-None-Match": _hd["ETag"]})[:1] == (304,)
 assert _get("/api/task?id=" + _ur.quote("캐시"), **{"If-None-Match": '"other"'})[0] == 200
 _c, _hd, _ = _get("/files/" + _ur.quote("캐시") + "/img/a.png?v=1"); assert _c == 200 and "immutable" in _hd["Cache-Control"], _hd
+# /files: 스크립트가 돌 수 있는 것(html·svg)은 따로 된 출처, 전부 nosniff, 그림은 격리 안 함. 올리기는 그림·영상만
+(board.BOARD / "캐시" / "x.html").write_text("<script>fetch('/api/answer')</script>"); (board.BOARD / "캐시" / "img" / "s.svg").write_text("<svg/>")
+_c, _hd, _ = _get("/files/" + _ur.quote("캐시") + "/x.html"); assert _c == 200 and _hd["Content-Security-Policy"].startswith("sandbox allow-scripts") and _hd["X-Content-Type-Options"] == "nosniff", _hd
+_c, _hd, _ = _get("/files/" + _ur.quote("캐시") + "/img/s.svg"); assert "sandbox" in _hd["Content-Security-Policy"], _hd
+_c, _hd, _ = _get("/files/" + _ur.quote("캐시") + "/img/a.png"); assert "Content-Security-Policy" not in _hd and _hd["X-Content-Type-Options"] == "nosniff", _hd
+_c, _hd, _ = _get("/"); assert _hd["Content-Security-Policy"] == "frame-ancestors 'self'", _hd
+def _post(path, data):
+    try:
+        with _ur.urlopen(_ur.Request(_base + path, data=data, method="POST")) as r:
+            return r.status, json.loads(r.read())
+    except _ue.HTTPError as e:
+        return e.code, json.loads(e.read())
+assert _post("/api/image?id=" + _ur.quote("캐시") + "&ext=html", b"<script>")[0] == 415
+assert _post("/api/image?id=" + _ur.quote("캐시") + "&ext=svg+xml", b"<svg/>")[0] == 415
+_c, _r = _post("/api/image?id=" + _ur.quote("캐시") + "&ext=jpeg", b"jpg"); assert _c == 200 and _r["path"].endswith(".jpg"), _r
 assert _get("/files/" + _ur.quote("캐시") + "/img/a.png")[1]["Cache-Control"] == "private, no-cache"
 assert _get("/api/task?id=" + _ur.quote("없다"))[1]["Cache-Control"] == "no-store"
 # 바로 알림(/api/events, 12-08 #478 ④): 문서가 바뀌면 지킴이가 n 을 올리고 열린 연결에 'data: n' 이 곧바로 온다

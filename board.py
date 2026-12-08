@@ -78,7 +78,10 @@ LOGINS = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "
 USAGE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "board" / "usage"   # 상태줄이 세션마다 남기는 한도 사용량
 POPUP = (CFG.get("BOARD_POPUP") or "1") != "0"   # 화면(DISPLAY)은 띄울 때 gui_env() 가 본다
 KEEP = 90 * 86400                              # 한 번 로그인하면 3달(11-12 사용자 "최대 3달동안")
-_auth = {"code": "", "exp": 0.0, "tries": 0, "sent": []}   # 지금 코드(sha256)·만료·틀린 횟수·보낸 시각
+_auth = {"code": "", "exp": 0.0, "tries": 0, "sent": [], "by_ip": {}, "wrong": []}   # 지금 코드(sha256)·만료·틀린 횟수·보낸 시각·IP별 보낸 시각·24시간 틀린 시각
+DAY_WRONG = 20   # 밖의 문 24시간 틀린 코드 상한 — 없으면 1시간 50번 추측이 1년에 약 35%(12-08 #496 점검). 운영보드 DAILY_WRONG 과 같은 값
+IMG_EXT = {"png", "jpg", "gif", "webp", "avif", "bmp", "mp4", "webm", "mov"}   # 화면에 붙일 수 있는 것 — html·svg 를 올려 같은 출처에서 돌리지 못하게
+ISOLATE = {"text/html", "image/svg+xml", "application/xhtml+xml", "text/xml", "application/xml"}   # /files 에서 스크립트가 돌 수 있는 것 — 따로 된 출처(sandbox)로
 _auth_lock = threading.Lock()
 _fails = {}                                    # 밖의 IP → (틀린 횟수, 막힌 끝 시각) — 5번 틀리면 10분
 _LOOK = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1686,6 +1689,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             headers["ETag"] = tag
             if self.headers.get("If-None-Match") == tag:
                 code, data = 304, b""
+        if self.public():
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000")   # 한 번 https 로 온 브라우저는 다음에 http 로 안 온다
+        if ctype.startswith("text/html"):
+            headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")   # 다른 사이트가 보드를 틀에 넣고 [보내기]를 누르게 꾀지 못하게
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -1702,6 +1709,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def remote(self):
         """다른 PC 문(BOARD_REMOTE_PORT)으로 온 요청인가 — 그 PC 로 SSH 역방향 터널이 붙는다(127.0.0.1 에만 연다)."""
         return getattr(self.server, "remote", False)
+
+    def plain(self):
+        """밖의 문에 http(평문)로 왔나 — Cloudflare 가 손님 쪽 방식을 Cf-Visitor 로 알려 준다. http 면 코드·쿠키가 평문으로 오간다(12-08 #496)."""
+        return self.public() and '"scheme":"http"' in (self.headers.get("Cf-Visitor") or "").replace(" ", "")
 
     def ip(self):
         return (self.headers.get("Cf-Connecting-Ip") if self.public() else None) or self.client_address[0]
@@ -1744,11 +1755,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply({"error": "이 PC 화면에서 온 요청이 아닙니다"}, code=403)
                 return False
             return True
+        if self.plain():
+            if self.command in ("GET", "HEAD"):
+                self.reply(b"", code=301, headers={"Location": (PUBLIC_URL or "https://" + (self.headers.get("Host") or "")) + self.path})
+            else:
+                self.reply({"error": "https 로만"}, code=403)
+            return False
         if path in ("/mcp", "/api/channels"):
             self.reply({"error": "이 PC 에서만"}, code=403)
             return False
-        origin = urllib.parse.urlparse(self.headers.get("Origin") or "").netloc
-        if self.command == "POST" and origin and origin not in (self.headers.get("Host"), urllib.parse.urlparse(PUBLIC_URL).netloc):
+        origin = self.headers.get("Origin")   # Origin: null(샌드박스 틀·파일)도 다른 사이트로 친다 — 예전엔 빈 값으로 읽혀 통과했다(12-08 #496)
+        if self.command == "POST" and origin is not None and urllib.parse.urlparse(origin).netloc not in {self.headers.get("Host"), urllib.parse.urlparse(PUBLIC_URL).netloc} - {"", None}:
             self.reply({"error": "다른 사이트에서 온 요청"}, code=403)   # 쿠키가 SameSite=Lax 라 원래 안 실리지만 한 겹 더
             return False
         if logged_in(self.cookie()):
@@ -1760,10 +1777,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return False
 
     def login_code(self):
-        """슬랙 DM 으로 6자리 코드 — 1분에 한 번, 1시간에 10번까지(아무나 눌러 슬랙을 울리지 못하게)."""
-        t = time.time()
+        """슬랙 DM 으로 6자리 코드 — 1분에 한 번, 1시간에 10번까지(아무나 눌러 슬랙을 울리지 못하게), 한 IP 는 1시간에 3번(남이 다 써서 내가 못 받지 않게)."""
+        t, ip = time.time(), self.ip()
         with _auth_lock:
+            if len([w for w in _auth["wrong"] if t - w < 86400]) >= DAY_WRONG:
+                return self.page(LOGIN, "오늘 틀린 코드가 너무 많아 하루 막았습니다 — 이 PC 의 보드는 그대로 됩니다", 429)
             sent = [s for s in _auth["sent"] if t - s < 3600]
+            _auth["by_ip"] = {k: v for k, v in ((k, [s for s in v if t - s < 3600]) for k, v in _auth["by_ip"].items()) if v}
+            if len(_auth["by_ip"].get(ip, [])) >= 3:
+                return self.page(LOGIN, "이 주소에서는 1시간에 3번까지입니다 — 잠시 뒤 다시", 429)
             if sent and t - sent[-1] < 60:
                 return self.page(CODE, "방금 보냈습니다 — 슬랙 DM 을 확인해 주세요")
             if len(sent) >= 10:
@@ -1775,14 +1797,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 print(f"[로그인] 슬랙 실패: {e}", flush=True)
                 return self.page(LOGIN, "슬랙으로 못 보냈습니다 — PC 의 서버 로그를 봐 주세요", 502)
             _auth.update(code=hashlib.sha256(code.encode()).hexdigest(), exp=t + 300, tries=0, sent=sent + [t])
+            _auth["by_ip"][ip] = _auth["by_ip"].get(ip, []) + [t]
         self.page(CODE)
 
     def login(self, raw):
-        """코드가 맞으면 이 기기에 3달짜리 쿠키. 한 코드에 5번 틀리면 그 코드는 버리고, 같은 IP 가 5번 틀리면 10분 막는다."""
-        ip, t = self.ip(), time.time()
+        """코드가 맞으면 이 기기에 3달짜리 쿠키. 한 코드에 5번 틀리면 그 코드는 버리고, 같은 IP 가 5번 틀리면 10분 막는다.
+        IP 를 바꿔 가며 맞히는 건 24시간 틀림 DAY_WRONG 번에서 전부 막고, 10번·상한에 슬랙으로 알린다."""
+        ip, t, alert = self.ip(), time.time(), None
         n, until = _fails.get(ip, (0, 0))
         if t < until:
             return self.page(CODE, "여러 번 틀려 10분 동안 막혔습니다", 429)
+        with _auth_lock:
+            _auth["wrong"] = [w for w in _auth["wrong"] if t - w < 86400]
+            if len(_auth["wrong"]) >= DAY_WRONG:
+                return self.page(LOGIN, "오늘 틀린 코드가 너무 많아 하루 막았습니다 — 이 PC 의 보드는 그대로 됩니다", 429)
         code = re.sub(r"\D", "", dict(urllib.parse.parse_qsl(raw.decode(errors="replace"))).get("code", ""))
         with _auth_lock:
             ok = bool(_auth["code"]) and t < _auth["exp"] and hmac.compare_digest(hashlib.sha256(code.encode()).hexdigest(), _auth["code"])
@@ -1792,12 +1820,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 _auth["tries"] += 1
                 if _auth["tries"] >= 5:
                     _auth["code"] = ""
+                _auth["wrong"].append(t)
+                if len(_auth["wrong"]) in (10, DAY_WRONG):
+                    alert = f"⚠ Task Board 밖의 문: 24시간 안에 틀린 로그인 코드 {len(_auth['wrong'])}번(마지막 IP {ip}) — " + ("이제 하루 동안 로그인을 막습니다" if len(_auth["wrong"]) >= DAY_WRONG else "누가 코드를 맞히려는 중일 수 있습니다")
             if ok:
                 tok = secrets.token_urlsafe(32)
                 v = _logins()
                 v[hashlib.sha256(tok.encode()).hexdigest()] = t + KEEP
                 _save_logins(v)
         if not ok:
+            if alert:
+                try:
+                    slack(alert)
+                except (OSError, RuntimeError, ValueError, KeyError) as e:
+                    print(f"[로그인] 경보 슬랙 실패: {e}", flush=True)
             _fails[ip] = (0, t + 600) if n + 1 >= 5 else (n + 1, 0)
             return self.page(CODE, "코드가 틀렸거나 지났습니다", 401)
         _fails.pop(ip, None)
@@ -2003,8 +2039,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     _, d = resolve(tid)
                 f = (d / rel).resolve()
                 if d.resolve() in f.parents and f.is_file():   # ?v=<수정 시각>(화면이 붙인다)이면 그 판은 안 바뀐다 — 다시 묻지도 않게
-                    return self.reply(f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream",
-                                      headers={"Cache-Control": "private, max-age=31536000, immutable"} if q.get("v") else None)
+                    ctype, hd = mimetypes.guess_type(f.name)[0] or "application/octet-stream", {"X-Content-Type-Options": "nosniff"}
+                    if ctype in ISOLATE:   # 세션이 둔 HTML 의 스크립트가 같은 출처에서 /api/answer 로 [보내기]를 못 하게(12-08 #496) — 그래서 그 HTML 의 fetch 도 막힌다
+                        hd["Content-Security-Policy"] = "sandbox allow-scripts; frame-ancestors 'self'"
+                    if q.get("v"):
+                        hd["Cache-Control"] = "private, max-age=31536000, immutable"
+                    return self.reply(f.read_bytes(), ctype, headers=hd)
         except (KeyError, StopIteration, TypeError, AttributeError):
             pass
         self.reply({"error": "없는 작업·파일"}, code=404)
@@ -2017,6 +2057,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raw = self.rfile.read(min(n, 4096))
             if not self.public():
                 return self.reply(b"", code=303, headers={"Location": "/"})
+            if self.plain():
+                return self.reply({"error": "https 로만"}, code=403)
             return self.login(raw) if u.path == "/login" else self.login_code()
         if not self.gate(u.path):
             return
@@ -2041,6 +2083,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     _, d = resolve(q["id"])
                 ext = re.sub(r"[^a-z0-9]", "", q.get("ext", "png").lower())[:5] or "png"
+                ext = {"jpeg": "jpg", "quick": "mov"}.get(ext, ext)   # 화면은 MIME 뒷말을 보낸다(image/jpeg·video/quicktime)
+                if ext not in IMG_EXT:
+                    return self.reply({"error": "그림·영상만 붙일 수 있습니다"}, code=415)
                 (d / "img").mkdir(parents=True, exist_ok=True)
                 name = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "." + ext
                 (d / "img" / name).write_bytes(raw)

@@ -157,9 +157,15 @@ board list; board url <작업>
   - 문이 둘이다. 이 PC 문(`BOARD_PORT`, 127.0.0.1 만) = 그대로 무로그인. 밖의 문(`BOARD_PUBLIC_PORT`, 127.0.0.1 만) = 터널만 붙고 모든 요청이 로그인 필요.
     포트로 나눈 이유: 터널에서 온 요청도 출발지가 127.0.0.1 이라 IP 로는 이 PC 와 구분이 안 된다. 밖의 문은 SLACK_BOT_TOKEN·BOARD_SLACK_EMAIL 이 있어야 연다.
   - 로그인 = 슬랙 DM 6자리 코드(운영보드와 같은 길 — 회사 메일 → `users.lookupByEmail` → `chat.postMessage`, 운영보드 봇 토큰을 같이 씀).
-    코드 5분·한 번·5번 틀리면 버림, 코드 받기 1분 1번·1시간 10번(아무나 눌러 슬랙을 울리지 못하게), IP(`Cf-Connecting-Ip`)마다 5번 틀리면 10분.
+    코드 5분·한 번·5번 틀리면 버림, 코드 받기 1분 1번·1시간 10번(아무나 눌러 슬랙을 울리지 못하게)·한 IP 1시간 3번(남이 다 써서 내가 못 받지 않게), IP(`Cf-Connecting-Ip`)마다 5번 틀리면 10분,
+    24시간 틀림 `DAY_WRONG`(20)번이면 IP 상관없이 하루 막고 10·20번째에 슬랙 경보 — 없으면 IP 를 바꿔 1시간 50번 추측, 1년에 약 35%(12-08 #496 점검).
     성공하면 쿠키 `board`(32바이트 난수, 90일 고정 — 미루지 않음, HttpOnly·Secure·SameSite=Lax). Lax 인 이유: 슬랙 알림 링크를 눌러 열 때 Strict 면 쿠키가 안 실려 매번 로그인 화면.
-    POST 는 Origin 이 Host·BOARD_PUBLIC_URL 과 다르면 403(한 겹 더).
+    POST 는 Origin 이 Host·BOARD_PUBLIC_URL 과 다르면 403(한 겹 더) — `Origin: null`(샌드박스 틀·파일)도 다르다로 친다(12-08 전엔 빈 값으로 읽혀 통과).
+  - 밖의 문에 http(평문)로 오면(`Cf-Visitor` scheme) GET 은 https 로 301, POST(로그인 포함)는 403, 응답마다 HSTS 1년(12-08 #496 — 전엔 http 로도 코드·쿠키가 오갔다).
+    Cloudflare 'Always Use HTTPS' 는 사용자 계정 설정이라 서버에서 막는다. HTML 응답엔 `frame-ancestors 'self'`(다른 사이트가 보드를 틀에 넣고 누르게 꾀지 못하게).
+  - `/files` 의 html·svg·xml(`ISOLATE`)은 `CSP: sandbox allow-scripts` — 세션이 둔 HTML 의 스크립트가 같은 출처에서 `/api/answer` 로 [보내기]를 못 하게. 그래서 그런 HTML 의
+    `fetch`(같은 폴더 .md 읽기 등)는 보드에서 열면 막힌다(#396 기획서.html). 전부 nosniff. `/api/image` 는 그림·영상(`IMG_EXT`)만 — html·svg 는 415.
+  - 화면의 CDN 스크립트(marked·mermaid·DOMPurify)는 SRI(`integrity`) — 판을 올리면 해시도 같이(`api.cdnjs.com/libraries/<이름>/<판>?fields=sri`, 받은 파일 sha512 로 대조).
   - 밖의 문에선 `/mcp`·`/api/channels` 403(로그인해도) — [보내기]가 세션에 '사용자 말'로 들어가고 세션은 이 PC 에서 명령을 실행한다. 그래서 암호 대신 슬랙 코드.
   - 밖의 문에선 `local: yes` 작업을 없는 작업처럼(회사 결재 자료 — 원래 아티팩트로 안 보내던 것). 이 PC 화면엔 보인다.
   - 폐기: 6자리 고정 암호 + 0.0.0.0(11-11) — 평문 HTTP 였고 사내망 다른 IP 로도 열렸다. 터널이 https 를 대신하고 밖의 문은 127.0.0.1 만 연다.
