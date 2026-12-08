@@ -50,7 +50,7 @@ description: Task Board(board, 옛 이름 확인판) — 모든 작업(물을 �
 | 화면·앱이 바뀐 일 | 캡처 `![](img/…png)` — 전·후 둘 |
 
 보드 화면 자체(지금 그 작업 문서)는 찍어 올리지 않는다 — 사용자가 이미 보고 있다(12-08 #483 "사진을 왜보낸거야?"). 캡처는 사용자 눈앞에 없는 것(앱·다른 기기·전후 비교)만.
-| 움직임·조작 순서 | 움직이는 GIF `![](img/…gif)`(연속 캡처 → GIF, 보드 `tools/feel.py`) |
+| 움직임·조작 순서 | 영상 `![](img/…mp4)` — 보드가 소리 없이 되풀이해 틀어 준다, GIF 보다 ~10배 작다(연속 캡처 → `ffmpeg -framerate 16 -pattern_type glob -i 'f*.png' -vf "scale=800:-2,format=yuv420p" -movflags +faststart x.mp4`, 캡처는 보드 `tools/feel.py`). 짧으면 GIF 도 된다 |
 | 고를 것·입력할 것 | a2ui 카드(아래 '세션이 짜는 화면') |
 
 글은 그림 위 한 줄 요약과 그림이 못 담는 것만. 이미지·GIF 는 작업 폴더 `img/` 에 두고 상대 경로로.

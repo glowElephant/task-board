@@ -225,6 +225,7 @@ h1 { font-size: 22px; line-height: 1.35; margin: 4px 0 6px; text-wrap: balance; 
 .answer { padding: 10px 16px 14px; }
 .thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .thumbs:empty { display: none; }
+.md video.clip { display: block; max-width: 100%; border-radius: 8px; background: #000; }
 .thumbs img { height: 72px; border: 1px solid var(--line); border-radius: 6px; }
 textarea { width: 100%; min-height: 64px; resize: vertical; font: 14px/1.55 var(--sans); color: var(--ink);
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
@@ -523,6 +524,11 @@ function md(text, tid, fold) {
     if (/^(https?:|data:|\/)/.test(src)) return;
     const v = cur && cur.id === tid && cur.files && cur.files[src];
     img.src = `/files/${encodeURIComponent(tid)}/${src}` + (v ? `?v=${v}` : '');
+  });
+  // 영상(`![](img/…mp4|webm)`) — GIF 처럼 소리 없이 저절로 되풀이, 멈추기·넘기기 단추 있음(12-08 #478 '그래프·영상'). GIF 보다 몇 배 작다
+  tpl.content.querySelectorAll('img').forEach(img => {
+    if (!/\.(mp4|webm)(\?|$)/i.test(img.getAttribute('src') || '')) return;
+    img.replaceWith(h('video', { src: img.src, controls: true, muted: true, loop: true, autoplay: true, playsInline: true, preload: 'metadata', className: 'clip', title: img.alt || '' }));
   });
   // 글 줄이기(12-07 #478 사용자 "글이 너무많은데?") — 세션 글은 첫 줄(결론)만 보이고 아랫줄은 '자세히'로 접는다(A2UI: 읽기 대신 보기·누르기)
   // '이름: 값' 줄만으로 된 목록 → 이름·값 두 칸(A2UI Row label|value). 이름은 짧은 것(15자)만 — 글 속 콜론은 안 건드린다
