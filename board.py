@@ -422,7 +422,17 @@ def add_answer(text, item_id, answer):
     """사용자 말을 질문(item_id) 또는 ## 메모(MEMO) 끝에 덧붙인다 — 화면은 보낸 칸을 비우고 대화에 쌓는다."""
     if not answer.strip():
         return text
-    return append_lines(text, item_id, [("-> " + l) if l else "->" for l in answer.rstrip().split("\n")])
+    # 앞 빈 줄 = 말 나눔 — 연달아 보낸 말이 한 말풍선·첫 시각으로 붙었다(12-08 #483). 배달은 끝에 이어진 사용자 말을 다 싣는다(tail_me)
+    return append_lines(text, item_id, [""] + [("-> " + l) if l else "->" for l in answer.rstrip().split("\n")])
+
+
+def tail_me(b):
+    """끝에 이어진 사용자 말 전부(한 줄씩 나뉘어 있어도) — 세션이 아직 답하지 않은 말."""
+    es = b.get("entries") or []
+    i = len(es)
+    while i and es[i - 1]["who"] == "me":
+        i -= 1
+    return "\n".join(e["text"] for e in es[i:])
 
 
 def append_lines(text, item_id, new):
@@ -434,14 +444,14 @@ def append_lines(text, item_id, new):
         if start is None:
             while lines and not lines[-1].strip():
                 lines.pop()
-            return "\n".join(lines + ["", "## " + MEMO] + new + [""])
+            return "\n".join(lines + ["", "## " + MEMO] + new[new[:1] == [""]:] + [""])
         end = next((j for j in range(start + 1, len(lines)) if not fz[j] and HEAD.match(lines[j])), len(lines))
     else:
         start, end = _item_range(lines, item_id)
     k = end
     while k > start + 1 and not lines[k - 1].strip():
         k -= 1
-    lines[k:k] = new
+    lines[k:k] = new[k == start + 1 and new[:1] == [""]:]   # 칸 머리 바로 밑이면 나눔 빈 줄은 필요 없다
     return "\n".join(lines)
 
 
@@ -2195,11 +2205,11 @@ def report_text(tid, d, channel=False):
         last_me = bool(b.get("entries")) and b["entries"][-1]["who"] == "me"
         # 결정([v])된 질문에 사용자가 덧붙여 보낸 말도 싣는다 — 12-07 #478 Q1 [v] 뒤 '영상분석은했어?' 가 빈 배달로 갔다
         if b["type"] == "item" and (b["turn"] == "claude" or b["id"] in info.get("items", []) and last_me or b["id"] in said):
-            ans = b["entries"][-1]["text"] if last_me else "\n".join(said[b["id"]])   # 문서 끝이 세션 ⇒ 면 보낸 글 그대로
+            ans = tail_me(b) if last_me else "\n".join(said[b["id"]])   # 문서 끝이 세션 ⇒ 면 보낸 글 그대로
             out.append(f"  {b['id']}. {b['title']}\n    -> " + ans.replace("\n", "\n    -> ") + picked(b, ans))
         if b["type"] == "memo" and (last_me or MEMO in said):
             head = "메모:" if MEMO in info.get("items", []) else "메모(전에 보낸 것 — 아직 ⇒ 답 없음):"
-            ans = b["entries"][-1]["text"] if last_me else "\n".join(said[MEMO])
+            ans = tail_me(b) if last_me else "\n".join(said[MEMO])
             out.append(f"  {head}\n    -> " + ans.replace("\n", "\n    -> "))
     if "\n    -> (누름: " in "\n".join(out):   # 세션이 짠 화면의 단추 — 글을 쌓지 말고 그 화면을 바꿔 답한다(A2UI 고리)
         out.append(f"→ (누름: …) 은 세션이 짠 화면의 단추다 — 결과·다음 단계를 그 화면에: board say {no or tid} --ui <Q|메모> '<새 a2ui>'"

@@ -55,6 +55,9 @@ assert [e["who"] for e in items(d)["Q2"]["entries"]] == ["me", "claude", "me"] a
 memo = [b for b in blocks(board.add_answer(DOC, board.MEMO, "질문\n![](img/a.png)")) if b["type"] == "memo"][0]
 assert memo["desc"] == "옛 메모" and memo["entries"] == [{"who": "me", "text": "질문\n![](img/a.png)"}]
 assert "## 메모\n-> 새 메모" in board.add_answer("본문만", board.MEMO, "새 메모")
+_x = board.add_answer(board.add_answer("---\ntitle: x\n---\n## 메모\n-> 첫\n\n⇒ 답", board.MEMO, "둘째"), board.MEMO, "셋째")   # 연달아 보낸 말은 말풍선 따로, 배달은 둘 다(12-08 #483)
+_m = next(b for b in board.parse(board.split(_x)[1]) if b["type"] == "memo")
+assert [e["text"] for e in _m["entries"]] == ["첫", "답", "둘째", "셋째"] and board.tail_me(_m) == "둘째\n셋째", _m
 assert board.add_answer(DOC, "Q1", "  ") == DOC
 
 assert board.split(board.set_meta(DOC, "status", "끝"))[0]["status"] == "끝"

@@ -72,6 +72,7 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .trow { width: 100%; text-align: left; border: 1px solid transparent; border-radius: 8px; background: none; padding: 8px 10px;
   display: grid; gap: 3px; }
 .trow:hover { background: var(--sunk); }
+.trow.flip { position: relative; z-index: 1; background: var(--surface); box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
 .trow.on { background: var(--me-soft); border-color: color-mix(in srgb, var(--me) 40%, var(--line)); }
 .trow .top { display: flex; gap: 8px; align-items: flex-start; }
 .trow .tt { flex: 1; font-weight: 600; font-size: 14px; line-height: 1.4; }
@@ -114,6 +115,12 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 /* 화면 전환: 새 그림을 바로 보이고 카드 자리·크기만 스르륵(늘어나는 카드는 위에서부터 드러남).
    크로스페이드는 옛·새 그림이 겹쳐 비쳤고(12-08 #478 GIF), 그 대신 넣은 '사라졌다 나타나기'는 보낼 때마다 화면 전체가 0.3초 하얘졌다(12-08 #483 '왜 깜빡거릴까') */
 ::view-transition-old(*) { display: none; } ::view-transition-new(*) { animation: none; }
+/* 새 말풍선: 아래서 스르륵 떠오르고, 세션 말은 위에서부터 줄줄이 드러난다(--stream = 글 길이에 맞춘 시간, 12-08 #478 Q9) */
+.say.enter { animation: say-in 320ms cubic-bezier(.2, .8, .2, 1) both; }
+.say.enter.claude .txt { animation: say-stream var(--stream, 600ms) cubic-bezier(.3, .6, .3, 1) both; }
+@keyframes say-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes say-stream { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) { .say.enter, .say.enter.claude .txt { animation: none; } }
 ::view-transition-group(*) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.2, .8, .2, 1); overflow: clip; }
 .a2slot { color: var(--muted); font-size: 12.5px; } .a-err b { color: #d92d20; font-size: 12.5px; }
 .say .txt.act { display: inline-flex; gap: 6px; align-items: baseline; font-size: 13px; } .say .txt.act span { color: var(--muted); }
@@ -609,6 +616,7 @@ function taskRow(t) {
     asks.length ? h('ul', { className: 'asks' }, asks.map(q => h('li', { textContent: q, title: q + ' — 누르면 이 질문으로', onclick: e => { e.stopPropagation(); go(t.id, q.split('.')[0]); } })),
       more > 0 ? h('li', { className: 'more', textContent: `외 ${more}개` }) : null) : null,
     h('div', { className: 'when', textContent: when(t.mtime) + (t.unread && !t.listening ? ' · ⚠ 보냈는데 세션이 안 듣는 중' : t.held ? ' · 세션이 다른 일 하는 중 — 끝나면 바로 들어감' : t.idle ? ` · 멈춤 — ${t.idle}일째 아무도 손 안 댐` : t.stuck ? ' · ⚠ 세션이 멈춰 있음 — 지금 줄에 내 할 일이 있는지 확인' : t.mine ? '' : t.waiting ? ' · 세션이 반영 중' : t.until ? ` · 예약 ${hm(t.until)} 기다림` : ' · 내 차례 없음') }));
+  b.dataset.id = t.id;
   b.onclick = () => go(t.id, t.mine && asks.length ? asks[0].split('.')[0] : null);   // 내 차례면 그 질문으로 바로
   return b;
 }
@@ -650,8 +658,22 @@ $('#q').addEventListener('keydown', async e => {
   }
 });
 
+// 목록을 다시 그릴 때 자리를 바꾼 줄은 미끄러져 가고 새 줄은 스르륵 나타난다(FLIP — 전 자리를 재 두고 새 자리에서 거꾸로 당겨 풀기, 12-08 #478 Q9)
+function flipRows(box, was) {
+  if (!was.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ease = 'cubic-bezier(.2, .8, .2, 1)';
+  for (const r of box.querySelectorAll('.trow[data-id]')) {
+    const y = was.get(r.dataset.id), d = y === undefined ? null : y - r.getBoundingClientRect().top;
+    if (d === null) r.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: ease });
+    else if (Math.abs(d) > 1) {   // 올라가는 줄을 위에, 바탕을 채워서 — 엇갈려 지나갈 때 글자가 겹쳐 비쳤다(투명 바탕)
+      if (d > 0) r.classList.add('flip');
+      r.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 320, easing: ease }).finished.finally(() => r.classList.remove('flip'));
+    }
+  }
+}
 function renderTabs() {
-  const box = $('#groups'); box.replaceChildren();
+  const box = $('#groups'), was = new Map([...box.querySelectorAll('.trow[data-id]')].map(r => [r.dataset.id, r.getBoundingClientRect().top]));
+  box.replaceChildren();
   if (query.trim()) renderHits(box);
   else for (const g of groups()) {
     const isOpen = folded[g.key] === undefined ? g.mine > 0 || g.fresh > 0 || g.items.some(t => cur && t.id === cur.id) : !folded[g.key];   // 보고 있는 작업의 묶음은 읽은 뒤에도 안 접는다
@@ -665,6 +687,7 @@ function renderTabs() {
     head.onclick = () => { folded[g.key] = isOpen; store.set('board.folded', folded); renderTabs(); };
     box.append(h('section', { className: 'grp' }, head, h('div', { className: 'grp-body' }, g.items.map(taskRow))));
   }
+  flipRows(box, was);
   const done = tasks.filter(t => t.status === '끝' && !t.news).length;
   $('#doneBtn').textContent = `끝난 작업 ${done}`;
   const mine = tasks.filter(t => t.status !== '끝').reduce((n, t) => n + t.mine, 0);
@@ -695,12 +718,12 @@ async function refreshList(force) {
   // 문서가 안 바뀌어도 '듣는 세션' 상태가 바뀌면 다시 그린다 — 서버 재시작 몇 초 사이에 연 작업에 '채널 없이 떠 있어' 경고가 문서가 바뀔 때까지 남았다(12-08 #483)
   if (t && (t.mtime !== cur.mtime || t.listening !== cur.listening || t.unread !== cur.unread)) {
     // 쓰는 중인 칸을 갈아엎지 않는다 — 칸을 벗어날 때 다시 그린다. 안 보낸 글은 drafts 로 살아남는다
-    const ae = document.activeElement;   // a2ui 칸(input)도 — 쓰는 중에 갈아엎지 않는다
-    if (ae && (ae.tagName === 'TEXTAREA' || ae.closest?.('.a2ui'))) stale = true;
+    const ae = document.activeElement;   // a2ui 칸(input)은 쓰는 중에 갈아엎지 않는다 — 글 칸은 renderTask 의 patchKeep 이 제자리에 둔다
+    if (ae && ae.closest?.('.a2ui')) stale = true;
     else await open(cur.id, true);
   }
 }
-document.addEventListener('focusout', e => { if (stale && (e.target.tagName === 'TEXTAREA' || e.target.closest?.('.a2ui')) && view === 'task') { stale = false; setTimeout(() => open(cur.id, true), 0); } });
+document.addEventListener('focusout', e => { if (stale && e.target.closest?.('.a2ui') && view === 'task') { stale = false; setTimeout(() => open(cur.id, true), 0); } });
 
 function liveTag(s) {   // 세션이 지금 일하는 중인지
   return !s ? null : h('span', { className: 'live ' + s, textContent: s === 'idle' ? '쉬는 중' : '● 일하는 중' });
@@ -769,12 +792,12 @@ function thumbs(text, tid) {
   return h('div', { className: 'thumbs' }, paths.map(p => h('img', { src: /^https?:/.test(p) ? p : `/files/${encodeURIComponent(tid)}/${p}`, alt: '붙인 이미지' })));
 }
 function editor(key, value, tid, placeholder, onSave, onSend) {
-  const ta = h('textarea', { value: drafts[key] ?? value, placeholder });
+  const ta = h('textarea', { value: drafts[key] ?? value, placeholder }); ta.dataset.key = key;
   const prev = tid ? thumbs(ta.value, tid) : h('div');
   ta.addEventListener('input', () => { drafts[key] = ta.value; keepDrafts(); if (tid) prev.replaceChildren(...thumbs(ta.value, tid).childNodes); });
   const upload = tid ? attachPaste(ta, tid) : null;
   const stamp = () => new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-  const done = (fn, msg) => async () => { cur = await fn(ta.value); delete drafts[key]; keepDrafts(); okMsg[key] = `${msg} ${stamp()}`; await refreshList(true); paint(); };
+  const done = (fn, msg) => async () => { cur = await fn(ta.value); ta.value = ''; prev.replaceChildren(); delete drafts[key]; keepDrafts(); okMsg[key] = `${msg} ${stamp()}`; await refreshList(true); paint(); };
   const r = saveRow(done(onSave, '저장됨 — 대화에 올렸습니다'), onSend && done(onSend, '보냄 — 세션이 읽고 반영합니다'),
     tid ? (coarse ? '저장 = 여기에만 · 보내기 = 세션이 읽고 반영' : '저장 = 여기에만 · 보내기 = 세션이 읽고 반영 · 이미지 Ctrl+V · Enter 보내기 · Shift+Enter 줄바꿈') : '', okMsg[key]);
   ta.addEventListener('keydown', e => {
@@ -793,16 +816,21 @@ function editor(key, value, tid, placeholder, onSave, onSend) {
 // 그림(a2ui·mermaid·이미지·표)이 든 답은 접지 않는다 — 12-08 #478 A/B GIF·표가 '자세히' 안에 숨었다(사용자: 글보다 비주얼). board.py VISUAL 과 같은 기준
 const VIS = /^\s*```(?:mermaid|a2ui)\b|!\[[^\]]*\]\(|^\s*\|.*\|\s*$/m;
 const isAct = e => e.who === 'me' ? A2PRESS.test(e.text) : /^(?:⇒?\s*\(화면 바꿈\)\s*)+$/.test(e.text);
-function thread(entries, tid) {
+const seenE = new Set(); let seenTid = null;   // 이미 그린 말 — 새로 생긴 말만 움직인다(작업을 처음 열 땐 안 움직임)
+function thread(entries, tid, bid) {
   entries = entries.filter(e => !isAct(e));
   if (!entries.length) return null;
-  return h('div', { className: 'thread' }, entries.map(e =>
-    h('div', { className: 'say ' + e.who + (e.new ? ' new' : '') }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null),
+  const n = {};
+  return h('div', { className: 'thread' }, entries.map(e => {
+    const k = `${tid}|${bid}|${e.who}|${e.text}`, key = k + '|' + (n[k] = (n[k] || 0) + 1), enter = seenTid === tid && !seenE.has(key);
+    seenE.add(key);
+    return h('div', { className: 'say ' + e.who + (e.new ? ' new' : '') + (enter ? ' enter' : ''), style: enter ? `--stream: ${Math.min(1400, 350 + e.text.length * 4)}ms` : '' }, h('div', { className: 'who' }, e.who === 'me' ? '나' : '세션', e.at ? h('span', { className: 'at', textContent: e.at.slice(5) }) : null),
       e.who === 'claude' && /^(?:⇒?\s*\(화면 바꿈\)\s*)+$/.test(e.text) ? h('div', { className: 'txt act' }, h('span', { textContent: '화면을 바꿈' }))
       : e.who === 'claude' && e.text.includes('\n') && !VIS.test(e.text) ? h('div', { className: 'txt' }, md(e.text.split('\n')[0], tid),
         h('details', { className: 'more' }, h('summary', { textContent: '자세히' }), md(e.text.split('\n').slice(1).join('\n'), tid)))
       : e.who === 'me' && A2PRESS.test(e.text) ? h('div', { className: 'txt act' }, h('span', { textContent: '누름' }), h('b', { textContent: A2PRESS.exec(e.text)[1].trim() || A2PRESS.exec(e.text)[2] }))
-      : h('div', { className: 'txt' }, md(e.new ? markNew(e.text, [0]) : e.text, tid)))));
+      : h('div', { className: 'txt' }, md(e.new ? markNew(e.text, [0]) : e.text, tid)));
+  }));
 }
 // 객관식 단추 — 하나 고르기는 누르면 바로 보낸다(A2UI Button: 누름 = 세션에 action). 답 칸에 먼저 쓴 말은 'A <말>' 로 같이 간다.
 // (여러 개) 질문은 답 칸 맨 앞을 'A, C' 로 켜고 끄기만 하고 [보내기]로 보낸다.
@@ -843,7 +871,7 @@ function itemCard(b, tid) {
       h('span', { className: 'pill ' + b.turn, textContent: label })));
   const desc = b.desc_ui ?? b.desc;   // 선택지 줄은 카드로, ✎ 줄은 입력 칸으로 그린다(서버 desc_ui)
   if (desc) card.append(h('div', { className: 'body' }, md(desc, tid)));
-  const th = thread(b.entries, tid); if (th) card.append(th);   // 누름만 있으면 null
+  const th = thread(b.entries, tid, b.id); if (th) card.append(th);   // 누름만 있으면 null
   const fr = b.fields && b.fields.length ? fieldRow(b.fields) : null, wrap = text => fr ? fr.wrap(text) : text;
   const ed = editor('q:' + b.id, '', tid, b.turn === 'claude' ? '덧붙일 말이 있으면 — 세션이 아직 반영 전입니다' : '답을 적어 주세요 — 추천대로면 "ㅇㅋ"',
     text => api('/api/answer', { id: tid, item: b.id, text: wrap(text) }),
@@ -901,7 +929,7 @@ function renderTask() {
         const card = h('section', { className: 'item', id: 'q-메모', style: 'view-transition-name: vt-memo' }, h('div', { className: 'head' }, h('span', { className: 'qt', textContent: '질문과 상관없는 말 · 이미지' }),
           memoUnanswered(t, b) ? h('span', { className: 'pill claude', title: '세션이 이 메모를 읽고 문서를 고쳤는데 메모 아래에 ⇒ 답이 없습니다', textContent: '세션 답 없음' }) : null));
         if (b.desc) card.append(h('div', { className: 'body' }, md(b.desc, t.id)));
-        const th = thread(b.entries, t.id); if (th) card.append(th);
+        const th = thread(b.entries, t.id, '메모'); if (th) card.append(th);
         card.append(h('div', { className: 'answer' }, editor('memo', '', t.id, '세션에게 하고 싶은 말 — 텍스트·이미지',
           text => api('/api/answer', { id: t.id, item: '메모', text }), text => api('/api/answer', { id: t.id, item: '메모', text, send: true }))));
         a2Live(card, b.entries, t.id);
@@ -909,9 +937,27 @@ function renderTask() {
       }
     }
   }
-  main.replaceChildren(...out);
+  const ae = document.activeElement, k = ae && ae.dataset && ae.dataset.key, pos = k && [ae.selectionStart, ae.selectionEnd];
+  if (!patchKeep(main, out, shownTid === t.id ? ae : null) && k) {   // 그 칸 자리가 바뀌어(질문이 결정돼 '다시 답하기' 안으로 등) 못 지켰으면 새 칸으로 커서만 옮김
+    const n = main.querySelector(`textarea[data-key="${CSS.escape(k)}"]`); if (n) { n.focus(); n.setSelectionRange(...pos); }
+  }
+  shownTid = seenTid = t.id;
   a2Sweep(t.id);
   drawMermaid();
+}
+// 다시 그릴 때 사용자가 쓰고 있는 칸(포커스)은 문서에서 떼지 않는다 — 떼면 커서가 빠지고 한글 조합이 깨진다(12-08 #483 Enter 보내기 뒤 다시 누르게 됨).
+// 그 칸이 든 줄기(카드 → 답 칸)만 옛것을 두고 둘레는 새것으로 바꾼다. 짝(id, 없으면 class)이 없으면 통째로 바꾸고 false.
+let shownTid = null;
+function patchKeep(parent, nodes, keep) {
+  const old = keep && keep !== document.body ? [...parent.children].find(c => c.contains(keep)) : null;
+  const i = old ? nodes.findIndex(n => n.nodeType === 1 && (old.id ? n.id === old.id : n.className === old.className)) : -1;
+  if (i < 0) { parent.replaceChildren(...nodes); return !old; }
+  for (const c of [...parent.childNodes]) if (c !== old) c.remove();
+  old.before(...nodes.slice(0, i)); old.after(...nodes.slice(i + 1));
+  if (old === keep || old.matches('.answer, .a2ui')) return true;   // 답 칸(선택지·입력 칸·글 칸)은 통째로 둔다
+  for (const a of old.getAttributeNames()) if (!nodes[i].hasAttribute(a)) old.removeAttribute(a);
+  for (const a of nodes[i].getAttributeNames()) old.setAttribute(a, nodes[i].getAttribute(a));
+  return patchKeep(old, [...nodes[i].childNodes], keep);
 }
 
 // 메모 마지막 말이 내 것인데 세션이 그 뒤에 다른 데 ⇒ 를 달았거나(읽고 넘어감) 읽은 뒤 문서를 고쳤으면 — '알려 드릴 것'에 답한 세션(11-24)
