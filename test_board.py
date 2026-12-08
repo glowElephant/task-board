@@ -772,6 +772,8 @@ with _cl2.redirect_stdout(_io2.StringIO()):
     board.main(["say", "일터", "--report", "넣고 재기동함", "--done"])   # 지금 줄(⛔)을 안 고치고 닫음 → 보드가 '끝'으로 + 리포트
 assert board.doing(board.brief(board.split((_ib / "일터" / "task.md").read_text(encoding="utf-8"))[1])).startswith("끝")
 assert "안 고치고 닫음" in (_ib / ".issues.jsonl").read_text(encoding="utf-8")
+_dn = "---\ntitle: x\n---\n## 요약\n지금: #503 으로 넘김 — 여기서는 끝\n"
+assert board.close_now(_dn, "x") == _dn   # 이미 끝이라 쓴 줄은 그대로, 리포트도 없음(12-08 #499)
 _qi = _qu.Queue(); board._chans["mi"] = {"q": _qi, "pid": 0}
 _ct = board.chan_targets; board.chan_targets = lambda meta: ["mi"] if meta.get("issues") == "yes" else []
 with _cl2.redirect_stdout(_io2.StringIO()):

@@ -2312,7 +2312,7 @@ def cmd_wait(a):
 def close_now(text, tid):
     """닫는데 '지금' 줄이 '끝' 이 아니면 '끝' 으로 바꾸고 리포트 — 12-08 #484 "다됐는데 지금하고있는일 안바꿈"(⛔ 막힘 줄이 끝난 뒤에도 남았다)."""
     now = doing(brief(split(text)[1]))
-    if not now or re.match(r"\s*(?:지금:\s*)?끝", now):
+    if not now or re.search(r"(?<![가-힣])끝(?![가-힣])", now):   # '…여기서는 끝' 처럼 이미 끝이라 쓴 줄은 둔다(12-08 #499 헛리포트), '끝나면' 은 아님
         return text
     issue(tid, "세션이 '지금' 줄을 안 고치고 닫음 — 보드가 '끝'으로 바꿈", now)
     return set_now(text, "끝 — 결과는 '알려 드릴 것'")
