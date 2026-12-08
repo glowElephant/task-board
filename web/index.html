@@ -264,7 +264,10 @@ marked.use({ tokenizer: { del(src) {
 } } });
 // 문서 글은 세션이 바깥(이슈·웹)에서 옮겨 온 것일 수 있다 — 거르지 않으면 그 안의 스크립트가 이 화면에서 돌며 [보내기]로 세션 15곳에
 // '사용자 말'을 넣을 수 있다(11-12 점검). 그래서 HTML 은 DOMPurify 로 거르고 mermaid 는 strict.
-mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict' });
+// 그래프(xychart-beta·pie)는 neutral 이면 회색이라 안 보였다(12-08) — 막대·조각만 보드 색으로
+const CHART = dark ? ['#ff8a5c', '#7aa7ff', '#4cc38a', '#f5c451', '#c49bff', '#98a2b3'] : ['#d9480f', '#1d5fd1', '#2b8a5e', '#c48a00', '#7c4dcc', '#667085'];
+mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict',
+  themeVariables: { xyChart: { plotColorPalette: CHART.join(',') }, ...Object.fromEntries(CHART.map((c, i) => ['pie' + (i + 1), c])) } });
 
 let tasks = [], cur = null, view = 'task', drafts = {}, stale = false;
 // 폰(좁은 화면)은 목록과 작업을 한 화면씩 — 작업을 누르면 기록을 하나 쌓아 뒤로 가기(제스처)가 목록으로 온다
