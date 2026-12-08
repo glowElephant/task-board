@@ -263,6 +263,7 @@ board list; board url <작업>
 | (설계) Enter = 보내기 · Shift+Enter = 줄바꿈(12-08 #483) | `sendKey` — 한글 조합 중 Enter(`isComposing`·229)는 글자 확정이라 건너뜀, 폰(coarse)은 Shift 가 없어 Enter = 줄바꿈 그대로 | `saveRow` 의 `busy` 가 연타 두 번 보냄을 막음 |
 | 보낼 때마다 화면 전체가 0.3초 검게(어두운 테마)·하얗게 깜빡(12-08 #483) | 전환 효과를 '사라졌다 나타나기'(fade-through)로 바꾼 탓 — `::view-transition-old(*)` 가 root 까지 지워 바탕이 비침. 실측 밝기 차 어두운 -19.6·밝은 +10.8 | 옛 그림 `display:none`·새 그림 애니메이션 없음·`group` 만 240ms(자리·크기). 후 0.8·0.6. 잴 때는 메모 칸에 Enter 뒤 1.2초 연속 캡처 밝기 |
 | (설계) 영상 `![](img/…mp4\|webm)`(12-08 #478) | `md()` 가 그 img 를 `video.clip`(muted·loop·autoplay·controls)으로 바꿈 — muted 라야 저절로 틀어진다. 서버는 `mimetypes` 로 video/mp4 | 같은 움직임 GIF 421KB → mp4 43KB |
+| (설계) 누르면 크게(12-08 #506 사용자 '사진 눌렀을때 크게보기') | 글 속 `img`·mermaid `svg`·`table` 을 누르면 복제본을 `dialog.zoom`(`showModal`)에 화면 가득 — 아무 데나 누르거나 Esc 로 닫힘. 문서 전체에 하나 거는 click(capture) 위임이라 다시 그려도 그대로. 링크·단추 안·글 고르는 중이면 안 연다. 영상은 자체 전체 화면 단추가 있어 뺌 | 헤드리스 크롬에서 셋 다 열림·Esc 닫힘 확인 |
 
 ## 다음 단계
 - 1단계 끝(2026-11-03 사용자 "다끝난거아냐? 잘작동해") — `board-v1` 은 끝난 작업으로 내림. 아래는 사용자가 부탁할 때만.

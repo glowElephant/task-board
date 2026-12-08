@@ -226,6 +226,12 @@ h1 { font-size: 22px; line-height: 1.35; margin: 4px 0 6px; text-wrap: balance; 
 .thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .thumbs:empty { display: none; }
 .md video.clip { display: block; max-width: 100%; border-radius: 8px; background: #000; }
+.md img, .md .mermaid svg, .md table { cursor: zoom-in; }   /* 누르면 크게(#506) — 영상은 자체 전체 화면 단추 */
+dialog.zoom { max-width: 96vw; max-height: 94vh; padding: 0; border: 0; border-radius: 10px; background: var(--surface); color: var(--ink); overflow: auto; cursor: zoom-out; }
+dialog.zoom::backdrop { background: rgb(0 0 0 / .8); }
+dialog.zoom > img { display: block; max-width: 96vw; max-height: 94vh; }
+dialog.zoom.svg { width: 94vw; height: 90vh; } dialog.zoom.svg > svg { width: 100%; height: 100%; display: block; }
+dialog.zoom > table { margin: 16px; font-size: 17px; border-collapse: collapse; } dialog.zoom td, dialog.zoom th { border: 1px solid var(--line); padding: 6px 12px; }
 .thumbs img { height: 72px; border: 1px solid var(--line); border-radius: 6px; }
 textarea { width: 100%; min-height: 64px; resize: vertical; font: 14px/1.55 var(--sans); color: var(--ink);
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
@@ -568,6 +574,17 @@ function markNew(text, idx) {
     ls[i] = ls[i].replace(/^(\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|#{1,6}\s+|>\s*|\|\s*)?)/, m => m + '<span class="newtag">새</span>');
   return ls.join('\n');
 }
+// 누르면 크게(12-08 #506) — 글 속 그림·mermaid 그림·표를 화면 가득. 아무 데나 누르거나 Esc 로 닫는다(dialog 기본)
+document.addEventListener('click', e => {
+  const t = e.target.closest('.md img, .md .mermaid svg, .md table');
+  if (!t || e.target.closest('a, button, summary, input, textarea, select') || String(getSelection())) return;
+  e.preventDefault(); e.stopPropagation();
+  const c = t.cloneNode(true); c.removeAttribute('style');
+  const d = h('dialog', { className: 'zoom' + (t.tagName.toLowerCase() === 'svg' ? ' svg' : '') }, c);
+  d.setAttribute('aria-label', '크게 보기 — 누르면 닫힘');
+  d.onclick = () => d.close(); d.onclose = () => d.remove();
+  document.body.append(d); d.showModal();
+}, true);
 function drawMermaid() { const n = [...document.querySelectorAll('.mermaid:not([data-processed])')]; if (n.length) mermaid.run({ nodes: n }).catch(() => {}); }
 
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
