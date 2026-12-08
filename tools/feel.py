@@ -27,7 +27,7 @@ t0 = time.time(); clicked = ran = False; i = 0; log = []
 while time.time() - t0 < ui_at + 6:
     el = time.time() - t0
     if not clicked and el > 1.0:
-        pos = js(f"(()=>{{const b=[...document.querySelectorAll('#q-{qid} .a-btn')].find(b=>b.textContent.trim()==='{label}'); const r=b.getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2]}})()")
+        pos = js(f"(()=>{{const all=r=>[...r.querySelectorAll('*')].flatMap(e=>[e,...(e.shadowRoot?all(e.shadowRoot):[])]); const b=all(document.getElementById('q-{qid}')).find(b=>b.tagName==='BUTTON'&&b.textContent.trim()==='{label}'); const r=b.getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2]}})()")   # 그림자 DOM(공식 A2UI 부품) 안 단추도
         for typ in ("mouseMoved", "mousePressed", "mouseReleased"):
             cdp("Input.dispatchMouseEvent", type=typ, x=pos[0], y=pos[1], button="left", clickCount=1)
         clicked = True; log.append(f"{el:5.2f} CLICK")
