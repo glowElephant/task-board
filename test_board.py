@@ -676,3 +676,20 @@ assert board._peek("m5", "미리", _t5) and "또 보냄" in _q5.get_nowait()["pa
 assert "이미 답했으면" not in board.report_text("미리", _t5) 
 del board._chans["m5"]; board.claude_session = _cs5
 print("peek ok")
+
+# 긴 글 검사 — 그림 없이 글만 길면 say 가 되돌려 보낸다(12-08 "텍스트로 쭉쭉쭉보여주는게 아니라")
+_long = "가나다라마바사아자차 " * 40
+assert board.wall(_long) > 0 and board.wall("짧은 답") == 0
+assert board.wall(_long + "\n| a | b |\n|---|---|\n| 1 | 2 |") == 0 and board.wall(_long + "\n![](img/x.png)") == 0
+assert board.wall(_long + "\n```mermaid\nflowchart LR\n a-->b\n```") == 0
+board.BOARD = _t5.parent
+try:
+    with _cl2.redirect_stdout(_io2.StringIO()):
+        board.main(["say", "미리", "--memo", _long]); raise AssertionError("긴 글이 통과")
+except SystemExit as e:
+    assert "그림 없이 글만" in str(e.code), e.code
+with _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "미리", "--memo", _long, "--plain"])   # 정말 글이어야 할 때
+assert "보여 준다" in board.report_text("미리", _t5, channel=True)   # 받을 때마다 안내
+board.BOARD = _real_board
+print("wall ok")

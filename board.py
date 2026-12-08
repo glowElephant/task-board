@@ -2070,6 +2070,7 @@ def report_text(tid, d, channel=False):
     else:   # 사용자 말은 위에 다 있다 — 다시 읽고 단계마다 Edit 하면 요청마다 대화 전체를 다시 읽는다(11-25)
         out.append(f"→ 반영은 board say {no or tid} 한 번으로(--now · --answer Q1 \"…\" · --decide Q1 · --memo \"…\" · --report · --ask · --done)."
                    " 문서는 앞 내용이 필요할 때만 읽는다. 메모 답은 --memo(그 메모 아래) — '알려 드릴 것'·채팅에 대신 쓰지 않는다.")
+    out.append("→ 답은 바로(일이 길면 '받음 — 무엇을 끝내고 답함' 부터). 간단한 건 글 한두 줄, 설명이 필요한 건 표·흐름도·캡처·GIF·a2ui 카드로 보여 준다(board 스킬 '보여 주기').")
     out[-1] += " 채널로 받았으니 board wait 는 걸지 않는다." if channel else " 그리고 board wait 를 다시 건다."
     return "\n".join(out)
 
@@ -2191,12 +2192,31 @@ def fix_where(t, here, order=SECS):
     return WHERE.sub(sub, t)
 
 
+VISUAL = re.compile(r"^\s*```(?:mermaid|a2ui)\b|!\[[^\]]*\]\(|^\s*\|.*\|\s*$", re.M)
+WALL = 300   # 그림 없이 글만 이만큼(공백 뺀 글자)이면 되돌려 보낸다 — 간단한 건 두세 줄이면 이 안이다
+
+
+def wall(text):
+    """그림(표·흐름도·a2ui·이미지) 없이 글만 길면 그 글자 수, 아니면 0. 12-08 사용자 "텍스트로 쭉쭉쭉보여주는게 아니라 …
+    영상도좋고 캡쳐이미지도 좋고" — 세션이 규칙을 까먹어도 board say 를 지나면 걸린다."""
+    if not text or VISUAL.search(text):
+        return 0
+    n = len(re.sub(r"\s", "", re.sub(r"```[\s\S]*?```", "", text)))
+    return n if n > WALL else 0
+
+
 def cmd_say(a):
     """문서 고치기를 명령 한 번에. 세션이 Read·Edit 를 단계마다 따로 부르면 요청마다 대화 전체를 다시 읽는다
     (11-25 실측: 보드 비용의 89% 가 문서 읽기·고치기 단계). 덧붙이기·한 줄 바꾸기만 해서 사용자 `->` 줄은 건드리지 않는다."""
     f, d = resolve(a.task)
     text = f.read_text(encoding="utf-8")
     did, o = [], doc_secs(text)
+    if not a.plain:
+        for name, t in [("--ask", a.ask), ("--memo", a.memo), ("--report", a.report), *((f"--answer {x[0]}", x[1]) for x in a.answer)]:
+            if n := wall(t):
+                sys.exit(f"{name}: 그림 없이 글만 {n}자 — 사용자는 글을 쭉 읽지 않는다(12-08). 간단한 건 두세 줄로 줄이고, 설명이 필요한 건"
+                         " 표 · 흐름도(```mermaid) · 캡처(![](img/…png)) · 움직이는 GIF · a2ui 카드로 보여 준다(board 스킬 '보여 주기')."
+                         " 정말 글이어야 하면(경로·이름 목록 등) --plain")
     for t in [a.ask, a.memo, a.report, *(x[1] for x in a.answer), *("```a2ui\n" + re.sub(r"^\s*```a2ui[ \t]*\n|\n?```\s*$", "", x[1]) + "\n```" for x in a.ui)]:
         for msg in a2ui_check(t or ""):
             print(f"알림: 화면(a2ui) — {msg}. 화면엔 그 자리에 오류가 뜬다(board 스킬 '세션이 짜는 화면')", file=sys.stderr)
@@ -2406,6 +2426,7 @@ def main(argv=None):
     sy.add_argument("--memo", default="", help="메모 칸 끝(사용자 마지막 메모 아래)에 ⇒ 답")
     sy.add_argument("--answer", nargs=2, action="append", default=[], metavar=("Q", "TEXT"), help="그 질문 끝에 ⇒ 답")
     sy.add_argument("--decide", action="append", default=[], metavar="Q", help="그 질문을 [v] 로")
+    sy.add_argument("--plain", action="store_true", help="긴 글 검사(wall)를 건너뜀 — 경로·이름 목록처럼 정말 글이어야 할 때만")
     sy.add_argument("--ui", nargs=2, action="append", default=[], metavar=("Q", "A2UI"), help="그 질문(메모) 안 a2ui 화면을 새 것으로 — 단추 누름에 같은 자리로 답")
     sy.add_argument("--ask", default="", help="'정할 것' 끝에 새 질문 덩어리('### [ ] Q2. …' 로 시작)")
     sy.add_argument("--done", action="store_true", help="끝으로 표시(board done 과 같음)")
