@@ -28,6 +28,7 @@ description: Task Board(board, 옛 이름 확인판) — 모든 작업(물을 �
      채널 세션 = 대화형 `claude` 를 `--dangerously-load-development-channels server:board` 로 띄운 세션(래퍼 `bin/claude` 가 붙인다).
    - **"채널이 없다"** → `board wait <작업>` 을 Bash `run_in_background` 로 건다. 사용자가 [보내기]를 누르면 끝나고 이 세션이 깨어난다.
      `board wait` 가 exit 5 로 끝나면 채널 세션이다 — 다시 걸지 않는다.
+   - 답이 다음 질문으로 넘어가면(예: Q5 답으로 Q6 을 열었다) **앞 질문은 그 자리에서 `--decide` 로 닫는다** — 열어 두면 '내 차례'로 남아 사용자가 "또 대답하라는거야?" 한다(12-08 #478).
    - 받으면(채널이든 wait 출력이든) 보낸 답이 다 찍혀 있다. 다시 Read 하지 말고 **`board say` 한 번으로** 질문마다 `⇒`(`--answer`), 결정된 건 `[v]`(`--decide`), 새로 물을 것은 `--ask`, 끝이면 `--done`.
    - wait 세션은 그리고 다시 `board wait` 를 건다. exit 3(시간 초과)이면 그냥 다시 건다.
    - 한 세션이 작업 여럿이면 `board wait a b` 로 한 번에.

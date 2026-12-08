@@ -672,7 +672,8 @@ async function refreshList(force) {
   renderTabs(); a2Status();
   if (view !== 'task' || !cur) return;
   const t = tasks.find(t => t.id === cur.id);
-  if (t && t.mtime !== cur.mtime) {
+  // 문서가 안 바뀌어도 '듣는 세션' 상태가 바뀌면 다시 그린다 — 서버 재시작 몇 초 사이에 연 작업에 '채널 없이 떠 있어' 경고가 문서가 바뀔 때까지 남았다(12-08 #483)
+  if (t && (t.mtime !== cur.mtime || t.listening !== cur.listening || t.unread !== cur.unread)) {
     // 쓰는 중인 칸을 갈아엎지 않는다 — 칸을 벗어날 때 다시 그린다. 안 보낸 글은 drafts 로 살아남는다
     const ae = document.activeElement;   // a2ui 칸(input)도 — 쓰는 중에 갈아엎지 않는다
     if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' && ae.closest('.a2ui'))) stale = true;
