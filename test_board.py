@@ -88,7 +88,8 @@ import os as _os; _os.utime(board.BOARD / "t" / ".seen", (1, 1))   # 바로 앞 
 board.send(board.BOARD / "t", ["Q1"])
 for s in ("busy", "waiting"):
     _st["status"] = s; board.deliver()
-    assert q.qsize() == 0 and board.unread(board.BOARD / "t") and board.summary("t")["held"], s
+    assert board.unread(board.BOARD / "t") and board.summary("t")["held"], s
+assert q.qsize() == 1 and "미리 알림" in q.get()["params"]["content"]   # 일하는 중엔 미리 알림만 한 번(12-08)
 _st.update(status="shell", statusUpdatedAt=_t.time() * 1000); board.deliver()   # 넣기 바로 전에 바뀐 상태
 assert q.qsize() == 1 and not board.unread(board.BOARD / "t") and not board.summary("t")["held"]
 q.get()
@@ -656,3 +657,22 @@ except SystemExit as e:
     assert "a2ui 화면이 없음" in str(e.code)
 board.BOARD = _real_board
 print("ui ok")
+
+# 일하는 중 미리 알림(12-08 #479 "내가 물어본거 왜 대답을 안해?") — 보낼 때마다 한 번, 정식 배달 글엔 '이미 보였다' 표시
+import queue as _qu
+_t5 = _pl2.Path(_tf2.mkdtemp()) / "미리"; _t5.mkdir()
+(_t5 / "task.md").write_text(DOC, encoding="utf-8")
+board.send(_t5, ["메모"], "지금 이건 뭘로 구현했어?")
+_q5 = _qu.Queue(); board._chans["m5"] = {"q": _q5, "pid": 0}
+_cs5 = board.claude_session; board.claude_session = lambda pid: {"status": "idle"}
+assert not board._peek("m5", "미리", _t5)   # 쉬는 세션엔 미리 알림 안 함(곧 정식 배달)
+board.claude_session = lambda pid: {"status": "busy"}
+assert board._peek("m5", "미리", _t5) and not board._peek("m5", "미리", _t5)   # 같은 보내기엔 한 번만
+_c5 = _q5.get_nowait()["params"]["content"]
+assert "미리 알림" in _c5 and "지금 이건 뭘로 구현했어?" in _c5 and "승인으로 쓰지 않는다" in _c5, _c5
+assert "이미 답했으면" in board.report_text("미리", _t5, channel=True)
+board.send(_t5, ["메모"], "또 보냄"); _os2.utime(_t5 / ".sent", ns=(5, 5))
+assert board._peek("m5", "미리", _t5) and "또 보냄" in _q5.get_nowait()["params"]["content"]   # 새로 보내면 또
+assert "이미 답했으면" not in board.report_text("미리", _t5) 
+del board._chans["m5"]; board.claude_session = _cs5
+print("peek ok")

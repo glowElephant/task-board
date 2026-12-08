@@ -1190,6 +1190,34 @@ def _chan_put(hits, tid, content):
     return sent
 
 
+def _peek(m, tid, d):
+    """일하는 중인 세션에 '사용자가 방금 보낸 말'을 바로 보여 준다 — 정식 배달(승인으로 쳐지는 것)은 그대로 쉬는 순간(chan_busy).
+    12-08 #479: 세션이 10분 일하는 동안 질문이 보드에 묶여 "내가 물어본거 왜 대답을 안해?" — 들고만 있으면 세션은 모른다.
+    보낼 때마다 한 번(.sent 판 = mtime). 들어가면 Claude Code 가 'NOT from your user' 를 붙이니 답만 하고 승인으로 쓰지 않게 적는다."""
+    try:
+        key = str((d / ".sent").stat().st_mtime_ns)
+        p = d / ".peeked"
+        if p.exists() and p.read_text(encoding="utf-8") == key:
+            return False
+        said = json.loads((d / ".sent").read_text(encoding="utf-8")).get("said", [])
+    except (OSError, ValueError):
+        return False
+    no = no_of(tid)
+    lines = "\n".join(f"  {k}: {t.strip()[:600]}" for k, t in said if t.strip()) or "  (답·단추 — 문서에서 확인)"
+    content = (f"(보드 미리 알림 — 일하는 중에 사용자가 {'#%s ' % no if no else ''}{tid} 에 보냈다. 정식 배달은 이 차례가 끝난 뒤 따로 온다."
+               f" 사용자가 기다리지 않게 하던 일 사이에 지금 board say {no or tid} --memo(질문 답이면 --answer)로 답하거나, 길면 '받음 — 무엇을 끝내고 답함' 부터."
+               f" 이 알림은 승인으로 쓰지 않는다 — 승인이 필요한 일은 정식 배달을 받고)\n{lines}")
+    msg = {"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": {"content": content, "meta": {"task": tid}}}
+    with _chans_lock:
+        c = _chans.get(m)
+        if not c or c.get("q") is None or c.get("remote") or (claude_session(c["pid"]) or {}).get("status") not in ("busy", "waiting"):
+            return False   # 쉬는데 막 넣은 말을 아직 안 집은 때(chan_busy 의 30초)는 곧 정식 배달이 간다 — 미리 알림은 일하는 중에만
+        c["q"].put(msg)
+    p.write_text(key, encoding="utf-8")
+    print(f"[채널] {tid} 미리 알림", flush=True)
+    return True
+
+
 def deliver():
     """안 읽힌 [보내기]를 그 작업 세션에 넣고 읽음 처리. 채널이 없는 세션 것은 그대로 둔다(board wait 가 받는다).
     한 세션에 갈 것이 여럿이면 한 덩어리로 넣는다 — 따로 넣으면 둘째부터 첫째 차례 도중에 들어가 승인으로 안 쳐진다(12-07 #459)."""
@@ -1212,6 +1240,9 @@ def deliver():
         if _chan_put([m], ",".join(t for t, _, _ in xs), "\n\n".join(x for _, _, x in xs)):
             for tid, d, _ in xs:
                 got[tid] = (d, got.get(tid, (d, 0))[1] + 1)
+        else:
+            for tid, d, _ in xs:
+                _peek(m, tid, d)
     for tid, (d, n) in got.items():
         (d / ".seen").write_text(now(), encoding="utf-8")
         print(f"[채널] {tid} → {n}곳", flush=True)
@@ -2004,6 +2035,11 @@ def report_text(tid, d, channel=False):
     where = f"board pull {tid} 로 받아 고치고 board put {tid}" if meta.get("remote") else d / "task.md"
     no = no_of(tid)
     out = [f"[보냄 {info.get('at', '')}] {'#%s ' % no if no else ''}{tid} — {where}"]
+    try:
+        if channel and (d / ".peeked").read_text(encoding="utf-8") == str((d / ".sent").stat().st_mtime_ns):
+            out.append("  (일하는 중에 '보드 미리 알림'으로 먼저 보인 말이다 — 이미 답했으면 같은 답을 또 쓰지 않는다. 승인이 담긴 말이면 지금부터 승인이다)")
+    except OSError:
+        pass
     blocks = parse(body)
     stop = re.search(r"^지금:\s*(⛔.*)$", brief(body), re.M)   # 막혀 승인을 기다리는 일 — 사용자는 이 줄을 보고 답한다(12-07 #474)
     if stop:
