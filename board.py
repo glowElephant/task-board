@@ -1268,6 +1268,7 @@ def deliver():
 ISSUE_SAY = [(re.compile(r"['\"‘“]ㄱ+['\"’”]\s*(?:을|를|으로|로|라고|만)?\s*(?:보내|쓰|써|입력|눌|올)"), "사용자에게 특정 낱말('ㄱ')을 요구함 — 답은 아무 말이나 된다(12-07 #474)"),
              (re.compile(r"정정\s*[:：]|틀렸습니다|잘못 (?:전했|알려|말씀)"), "세션이 앞서 한 말을 정정함 — 틀린 걸 전했다"),
              (re.compile(r"⛔"), "세션이 막힘(⛔) — 같은 막힘이 되풀이되면 구조로 풀 것")]
+QUOTED = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"|‘[^’\n]*’|“[^”\n]*”|`[^`\n]*`")
 ISSUE_USER = re.compile(r"왜\s*(?:대답|답|안|못)|대답도|답이\s*없|안\s*되잖|또\s*(?:안|이래|그러)|몇\s*번째|이상한데|딱딱|패싱|매번\s*내가|이런\s*케이스")
 ISSUE_LATE = 600   # 사용자 말이 배달된 뒤 이만큼(초) 세션 답이 없으면 리포트 — "답은 바로"(12-08)
 _issue_late = set()
@@ -2383,7 +2384,8 @@ def cmd_say(a):
         for rx, why in ISSUE_SAY if t else ():
             if "⛔" in rx.pattern and i:   # 막힘은 '지금' 줄에서만
                 continue
-            if m := rx.search(t):
+            # 정정은 따옴표·백틱 안 말을 안 본다 — 규칙을 설명하며 "정정('틀렸습니다')" 라고 쓴 걸 정정으로 잡았다(12-08 #478)
+            if m := rx.search(QUOTED.sub("", t) if "정정" in rx.pattern else t):
                 line = next((x for x in t.split("\n") if m.group(0) in x), t)
                 issue(f.parent.name if d is not None else a.task, why, line)
     # 특정 낱말('ㄱ') 요구는 리포트 뒤 글에서 바꿔 쓴다 — 옛 규칙을 실은 세션이 쓰고 다른 세션이 그대로 옮겼다(12-08 #477→#483 캡처)
