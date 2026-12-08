@@ -95,7 +95,7 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .opt .k { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--me); border: 1.5px solid currentColor; }
 .opt .nm { font-weight: 600; line-height: 1.35; }
 .opt .mo { grid-column: 2; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
-.opt .bd { font-size: 11px; font-weight: 600; color: #fff; background: var(--me); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: 1px; }
+.opt .bd { font-size: 11px; font-weight: 600; color: #fff; background: var(--me); border-radius: 999px; padding: 1px 7px; vertical-align: 1px; display: inline-block; white-space: nowrap; }   /* 이름이 길면 배지가 '추 / 천'으로 쪼개졌다(12-08 #495) — 통째로 다음 줄로. 띄움은 margin 말고 이름 뒤 빈칸(줄이 바뀌면 사라져 들여쓰기가 안 생긴다) */
 .opt.rec { border-color: color-mix(in srgb, var(--me) 55%, var(--line)); }
 .opt.on { background: var(--me-soft); border-color: var(--me); }
 .opt.on .k { background: var(--me); color: #fff; border-color: var(--me); }
@@ -859,7 +859,7 @@ function choiceRow(cs, ta, multi, sendBtn) {
       sendBtn.click();
       setTimeout(() => row.isConnected && row.querySelectorAll('button').forEach(x => { x.disabled = false; }), 4000);   // 실패해 화면이 그대로면 다시 누를 수 있게
     } }, h('span', { className: 'k', textContent: c.key }),
-      h('span', { className: 'nm' }, c.label, c.rec ? h('span', { className: 'bd', textContent: '추천' }) : null),
+      h('span', { className: 'nm' }, c.label + (c.rec ? ' ' : ''), c.rec ? h('span', { className: 'bd', textContent: '추천' }) : null),
       c.more ? h('span', { className: 'mo', textContent: c.more }) : null)));
   return h('div', {}, row, h('div', { className: 'chint', textContent: multi ? '여러 개 — 고르고 [보내기]' : '누르면 바로 보냄 · 덧붙일 말은 먼저 쓰고 누르기' }));
 }
