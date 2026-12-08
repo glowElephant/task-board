@@ -769,6 +769,9 @@ _rs = [json.loads(x) for x in (_ib / ".issues.jsonl").read_text(encoding="utf-8"
 assert sorted(r["why"][:6] for r in _rs) == sorted(["사용자에게 ", "세션이 막힘", "사용자가 문"]), _rs
 assert "'ㄱ'" not in (_ib / "일터" / "task.md").read_text(encoding="utf-8") and "아무 말이나 보내시면" in (_ib / "일터" / "task.md").read_text(encoding="utf-8")   # 리포트하고 글은 바꿔 씀
 with _cl2.redirect_stdout(_io2.StringIO()):
+    board.main(["say", "일터", "--now", "⛔ 막힘 그대로 — 시험은 통과, 저장만 기다림"])   # 같은 막힘의 글만 바뀜 → 다시 리포트 안 함(#503)
+assert (_ib / ".issues.jsonl").read_text(encoding="utf-8").count("세션이 막힘") == 1
+with _cl2.redirect_stdout(_io2.StringIO()):
     board.main(["say", "일터", "--report", "넣고 재기동함", "--done"])   # 지금 줄(⛔)을 안 고치고 닫음 → 보드가 '끝'으로 + 리포트
 assert board.doing(board.brief(board.split((_ib / "일터" / "task.md").read_text(encoding="utf-8"))[1])).startswith("끝")
 assert "안 고치고 닫음" in (_ib / ".issues.jsonl").read_text(encoding="utf-8")

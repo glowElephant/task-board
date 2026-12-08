@@ -2433,7 +2433,8 @@ def cmd_say(a):
     for i, t in enumerate([a.now, a.ask, a.memo, a.report, *(x[1] for x in a.answer)]):
         t = t and re.sub(r"```[\s\S]*?```", "", t)   # 그림·코드 안 글은 안 본다(12-08 #484 mermaid 안 ⛔ 를 막힘으로 잡음)
         for rx, why in ISSUE_SAY if t else ():
-            if "⛔" in rx.pattern and i:   # 막힘은 '지금' 줄에서만
+            # 막힘은 '지금' 줄에서만, 이미 ⛔ 였으면 같은 막힘의 글만 바뀐 것 — 다시 안 알림(12-08 #503 18:38·18:40 두 번)
+            if "⛔" in rx.pattern and (i or "⛔" in (doing(brief(split(text)[1])) or "")):
                 continue
             # 정정은 따옴표·백틱 안 말을 안 본다 — 규칙을 설명하며 "정정('틀렸습니다')" 라고 쓴 걸 정정으로 잡았다(12-08 #478)
             if m := rx.search(QUOTED.sub("", t) if "정정" in rx.pattern else t):
