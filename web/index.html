@@ -111,9 +111,10 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .a2ui .a2-wait .shim { margin-top: 8px; background: linear-gradient(90deg, var(--muted) 20%, var(--ink) 50%, var(--muted) 80%); background-size: 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: a2shim 1.4s linear infinite; }
 @keyframes a2shim { from { background-position: 150% 0 } to { background-position: -50% 0 } }
-/* 카드가 바뀔 때 옛 그림·새 그림이 겹쳐 비쳤다(12-08 #478 섞기 시험 GIF) — 옛 것은 빨리 지우고 새 것은 그 뒤에 나타나게(fade-through), 크기 바뀜은 그대로 스르륵 */
-::view-transition-old(*) { animation: 90ms ease-out both vt-out; } ::view-transition-new(*) { animation: 220ms ease-out 80ms both vt-in; }
-@keyframes vt-out { to { opacity: 0; } } @keyframes vt-in { from { opacity: 0; } }
+/* 화면 전환: 새 그림을 바로 보이고 카드 자리·크기만 스르륵(늘어나는 카드는 위에서부터 드러남).
+   크로스페이드는 옛·새 그림이 겹쳐 비쳤고(12-08 #478 GIF), 그 대신 넣은 '사라졌다 나타나기'는 보낼 때마다 화면 전체가 0.3초 하얘졌다(12-08 #483 '왜 깜빡거릴까') */
+::view-transition-old(*) { display: none; } ::view-transition-new(*) { animation: none; }
+::view-transition-group(*) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.2, .8, .2, 1); overflow: clip; }
 .a2slot { color: var(--muted); font-size: 12.5px; } .a-err b { color: #d92d20; font-size: 12.5px; }
 .say .txt.act { display: inline-flex; gap: 6px; align-items: baseline; font-size: 13px; } .say .txt.act span { color: var(--muted); }
 .a-err { border: 1px dashed #d92d20; border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
