@@ -162,6 +162,7 @@ board list; board url <작업>
     성공하면 쿠키 `board`(32바이트 난수, 90일 고정 — 미루지 않음, HttpOnly·Secure·SameSite=Lax). Lax 인 이유: 슬랙 알림 링크를 눌러 열 때 Strict 면 쿠키가 안 실려 매번 로그인 화면.
     POST 는 Origin 이 Host·BOARD_PUBLIC_URL 과 다르면 403(한 겹 더) — `Origin: null`(샌드박스 틀·파일)도 다르다로 친다(12-08 전엔 빈 값으로 읽혀 통과).
   - 밖의 문에 http(평문)로 오면(`Cf-Visitor` scheme) GET 은 https 로 301, POST(로그인 포함)는 403, 응답마다 HSTS 1년(12-08 #496 — 전엔 http 로도 코드·쿠키가 오갔다).
+  - 밖의 문은 모든 응답에 `X-Robots-Tag: noindex, nofollow, noarchive`(`Handler.end_headers`), `/robots.txt` 는 로그인 없이 `Disallow: /` — 사내 도구 새 이름에 GPTBot 이 1시간 392건 긁었다(12-08 #496 Q8). 이 PC 문엔 안 붙인다.
     Cloudflare 'Always Use HTTPS' 는 사용자 계정 설정이라 서버에서 막는다. HTML 응답엔 `frame-ancestors 'self'`(다른 사이트가 보드를 틀에 넣고 누르게 꾀지 못하게).
   - `/files` 의 html·svg·xml(`ISOLATE`)은 `CSP: sandbox allow-scripts` — 세션이 둔 HTML 의 스크립트가 같은 출처에서 `/api/answer` 로 [보내기]를 못 하게. 그래서 그런 HTML 의
     `fetch`(같은 폴더 .md 읽기 등)는 보드에서 열면 막힌다(#396 기획서.html). 전부 nosniff. `/api/image` 는 그림·영상(`IMG_EXT`)만 — html·svg 는 415.

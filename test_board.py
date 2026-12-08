@@ -283,6 +283,13 @@ assert _c == 200 and _hd["Cache-Control"] == "private, no-cache" and _hd["ETag"]
 assert list(json.loads(_body)["files"]) == ["img/a.png"], json.loads(_body)["files"]   # 없는 그림·폴더 밖은 빠짐
 assert _get("/api/task?id=" + _ur.quote("캐시"), **{"If-None-Match": _hd["ETag"]})[:1] == (304,)
 assert _get("/api/task?id=" + _ur.quote("캐시"), **{"If-None-Match": '"other"'})[0] == 200
+# 12-08 #496 Q8: 밖의 문은 모든 응답(401·301 포함)에 X-Robots-Tag, /robots.txt 는 로그인 없이 전부 막음. 이 PC 문엔 안 붙음
+assert "X-Robots-Tag" not in _get("/api/task?id=" + _ur.quote("캐시"))[1]
+_srv.public = True
+_c, _hd, _body = _get("/robots.txt", **{"Cf-Visitor": '{"scheme":"https"}'})
+assert _c == 200 and _body == b"User-agent: *\nDisallow: /\n" and _hd["Content-Type"].startswith("text/plain") and _hd["X-Robots-Tag"] == "noindex, nofollow, noarchive", (_c, _hd)
+assert _get("/api/tasks", **{"Cf-Visitor": '{"scheme":"https"}'})[:2][0] == 401 and _get("/api/tasks", **{"Cf-Visitor": '{"scheme":"https"}'})[1]["X-Robots-Tag"]
+_srv.public = False
 _c, _hd, _ = _get("/files/" + _ur.quote("캐시") + "/img/a.png?v=1"); assert _c == 200 and "immutable" in _hd["Cache-Control"], _hd
 # /files: 스크립트가 돌 수 있는 것(html·svg)은 따로 된 출처, 전부 nosniff, 그림은 격리 안 함. 올리기는 그림·영상만
 (board.BOARD / "캐시" / "x.html").write_text("<script>fetch('/api/answer')</script>"); (board.BOARD / "캐시" / "img" / "s.svg").write_text("<svg/>")

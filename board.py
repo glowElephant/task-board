@@ -1702,6 +1702,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def end_headers(self):
+        if self.public():   # 검색·AI 수집 로봇이 밖 이름을 긁어 색인·학습하지 않게 — 오늘 연 사내 도구 이름에 GPTBot 이 한 시간에 392건(12-08 #496 Q8)
+            self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
+        super().end_headers()
+
     def public(self):
         """밖에서 보는 문(BOARD_PUBLIC_PORT)으로 온 요청인가 — 그 문은 Cloudflare 터널만 붙는다(127.0.0.1 에만 연다)."""
         return getattr(self.server, "public", False)
@@ -1760,6 +1765,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(b"", code=301, headers={"Location": (PUBLIC_URL or "https://" + (self.headers.get("Host") or "")) + self.path})
             else:
                 self.reply({"error": "https 로만"}, code=403)
+            return False
+        if path == "/robots.txt":   # 로그인 없이 — 수집 로봇에게 전부 막힘을 알린다(12-08 #496 Q8)
+            self.reply(b"User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8")
             return False
         if path in ("/mcp", "/api/channels"):
             self.reply({"error": "이 PC 에서만"}, code=403)
