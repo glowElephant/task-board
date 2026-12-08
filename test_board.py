@@ -425,6 +425,8 @@ try:
 except SystemExit as e:
     assert "질문이 없습니다" in str(e)
 board.main(["say", "말하기", "--ask", "### [ ] Q4. 또 Q4\nA · B", "--done"])   # --done 이 같이 오면 다시 열지 않음                              # 겹친 번호는 다음 번호로(12-07 Q2 두 개)
+board.main(["say", "말하기", "--ask", "### [ ] Q40. 첫째\nA 가 · B 나", "--ask", "### [ ] Q41. 둘째\nA 다 · B 라", "--done"])   # --ask 둘 다 들어감(12-08 #399 Q20 사라짐)
+assert "Q40. 첫째" in (board.BOARD / "말하기" / "task.md").read_text(encoding="utf-8") and "Q41. 둘째" in (board.BOARD / "말하기" / "task.md").read_text(encoding="utf-8")
 _t = (board.BOARD / "말하기" / "task.md").read_text()
 assert "### [ ] Q5. 또 Q4" in _t and _t.count("Q4.") == 1, _t
 board.main(["say", "말하기", "--memo", "받았습니다(아래 '알려 드릴 것', 아래 Q5)", "--now", "위 '알려 드릴 것' 참고"])   # 칸 위치는 쓰는 칸 기준(12-07 #472)

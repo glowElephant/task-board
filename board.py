@@ -2610,7 +2610,7 @@ def main(argv=None):
     sy.add_argument("--decide", action="append", default=[], metavar="Q", help="그 질문을 [v] 로")
     sy.add_argument("--plain", action="store_true", help="긴 글 검사(wall)를 건너뜀 — 경로·이름 목록처럼 정말 글이어야 할 때만")
     sy.add_argument("--ui", nargs=2, action="append", default=[], metavar=("Q", "A2UI"), help="그 질문(메모) 안 a2ui 화면을 새 것으로 — 단추 누름에 같은 자리로 답")
-    sy.add_argument("--ask", default="", help="'정할 것' 끝에 새 질문 덩어리('### [ ] Q2. …' 로 시작)")
+    sy.add_argument("--ask", action="append", default=[], help="'정할 것' 끝에 새 질문 덩어리('### [ ] Q2. …' 로 시작) — 여러 번 주면 하나씩")
     sy.add_argument("--done", action="store_true", help="끝으로 표시(board done 과 같음)")
     sy.add_argument("--pr", action="append", default=[], help="이 작업에 PR 묶기(번호·owner/repo#N·주소) — 보드가 상태를 지켜본다")
     sy.add_argument("--unpr", action="append", default=[], help="PR 풀기")
@@ -2640,6 +2640,12 @@ def main(argv=None):
         return serve()
     if a.cmd == "url":
         return print(url(a.task))
+    if a.cmd == "say":   # --ask 여럿은 하나씩 — 한 칸이던 때 두 번째가 첫 것을 말없이 덮었다(12-08 #399 Q20 사라짐)
+        asks, a.ask = a.ask, (a.ask or [""])[0]
+        cmd_say(a)
+        for q in asks[1:]:
+            main(["say", a.task, "--ask", q] + (["--plain"] if a.plain else []) + (["--done"] if a.done else []))   # --done 과 같이 왔으면 다시 열지 않게
+        return
     try:
         return {"new": cmd_new, "wait": cmd_wait, "done": cmd_done, "say": cmd_say, "list": cmd_list, "orphans": cmd_orphans,
                 "setup": cmd_setup, "banner": cmd_banner, "channel-headers": cmd_channel_headers, "remote": cmd_remote, "pr-hook": cmd_pr_hook}[a.cmd](a)
