@@ -100,36 +100,21 @@ aside { border-right: 1px solid var(--line); background: var(--surface); overflo
 .opt.on .k { background: var(--me); color: #fff; border-color: var(--me); }
 .chint { font-size: 11.5px; color: var(--muted); margin: 0 0 8px; }
 /* A2UI 식 글 그리기 — '지금:' 은 머리 카드, '이름: 값' 목록은 왼쪽 이름·오른쪽 값 줄, 섹션 목록 항목은 카드 */
-/* a2ui — 세션이 짠 화면(A2UI 기본 부품) */
-.a2ui { margin: 8px 0; font-size: 14px; }
-.a2ui .a-card { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface); }
-/* 카드 안에 카드 금지(12-08 사용자 "카드안에 카드는별로인듯") — 질문·메모 칸이 이미 카드라 맨 위 Card 는 테두리 없이, 그 안의 Card 는 옅은 바탕 칸으로 */
-.item .a2ui > .a-card { border: 0; border-radius: 0; padding: 0; background: none; }
-.a2ui .a-card .a-card, .item .a2ui > :not(.a-card) .a-card { border: 0; background: var(--sunk); }
-.a2ui .a-column { display: flex; flex-direction: column; gap: 8px; } .a2ui .a-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.a2ui .a-row > * { min-width: 0; }
-.a2ui .a-text p { margin: 0; } .a2ui .a-h1 { font-size: 24px; font-weight: 700; } .a2ui .a-h2 { font-size: 20px; font-weight: 700; } .a2ui .a-h3 { font-size: 17px; font-weight: 600; }
-.a2ui .a-h4 { font-size: 15px; font-weight: 600; } .a2ui .a-h5 { font-size: 13px; font-weight: 600; color: var(--muted); } .a2ui .a-caption { font-size: 12px; color: var(--muted); }
-.a2ui .a-div { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; } .a2ui .a-div.a-v { border-top: 0; border-left: 1px solid var(--line); width: 0; align-self: stretch; margin: 0 4px; }
-.a2ui .a-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; } .a2ui .a-list.a-plain { list-style: none; padding-left: 0; } .a2ui .a-list.a-hz { flex-direction: row; flex-wrap: wrap; }
-.a2ui .a-img { max-width: 100%; border-radius: 10px; object-fit: cover; } .a2ui .a-icon { width: 40px; height: 40px; } .a2ui .a-avatar { width: 56px; height: 56px; border-radius: 50%; }
-.a2ui .a-smallFeature { max-height: 120px; } .a2ui .a-mediumFeature { max-height: 220px; } .a2ui .a-largeFeature, .a2ui .a-header { max-height: 360px; width: 100%; }
-.a2ui .a-btn { border-radius: 999px; padding: 6px 16px; } .a2ui .a-btn.a-bl { border-color: transparent; background: none; color: var(--me); }
-.a2ui .a-field { display: flex; flex-direction: column; gap: 4px; } .a2ui .a-row > .a-field { flex: 1 1 160px; }   /* 칸(Column) 안에선 늘이지 않는다 — 세로로 160px 빈자리가 생겼다 */ .a2ui .a-lab { font-size: 12.5px; color: var(--muted); }
-.a2ui .a-check { display: flex; gap: 6px; align-items: center; } .a2ui .a-slider { display: flex; gap: 8px; align-items: center; } .a2ui .a-slider input { flex: 1; }
-.a2ui .a-choice { display: flex; flex-wrap: wrap; gap: 6px; } .a2ui .a-opt { border-radius: 10px; padding: 6px 12px; } .a2ui .a-chips .a-opt { border-radius: 999px; }
-.a2ui .a-opt.on { background: var(--me-soft); border-color: var(--me); }
-.a2ui .a-tabbar { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; } .a2ui .a-tabbar button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
-.a2ui .a-tabbar button.on { border-bottom-color: var(--me); color: var(--me); }
-.a2ui .a-modal > summary { cursor: pointer; list-style: none; } .a2ui .a-bad, .a-err b { color: #d92d20; font-size: 12.5px; }
-.a2ui.wait .a-btn.on { opacity: 1; background: var(--me); color: #fff; border-color: var(--me); }
-.a2ui .a-wait { font-size: 12.5px; color: var(--muted); margin-top: 8px; } .a2ui .a-wait::before { content: '●'; color: var(--me); margin-right: 6px; animation: a2pulse 1.2s infinite; }
-@keyframes a2pulse { 50% { opacity: .25; } }
-.a2ui.fresh { animation: a2in .4s cubic-bezier(.2,.8,.2,1) both; } @keyframes a2in { from { opacity: 0; transform: translateY(8px); } }
-::view-transition-group(*) { animation-duration: .3s; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
-::view-transition-old(*), ::view-transition-new(*) { height: 100%; object-fit: none; object-position: top; }   /* 높이가 바뀔 때 글을 늘이지 않고 위에 붙여 자른다 */
-.a2ui .a-btn { transition: background .15s, color .15s, opacity .15s, transform .1s; } .a2ui .a-btn:active:not(:disabled) { transform: scale(.96); }
-.a2ui.wait .a-btn:disabled:not(.on) { opacity: .45; }
+/* a2ui — 세션이 짠 화면. 구글 공식 부품(@a2ui/react, 그림자 DOM)이 그리고 색은 아래 변수로 맞춘다(12-08 #478 Q6 섞기) */
+.a2ui { margin: 8px 0; font-size: 14px; --a2ui-color-primary: var(--me); --a2ui-color-primary-hover: var(--me); --a2ui-color-primary-dark: var(--me);
+  --a2ui-color-on-primary: #fff; --a2ui-color-border: var(--line); --a2ui-color-surface: var(--surface); --a2ui-color-input: var(--bg);
+  --a2ui-color-on-input: var(--ink); --a2ui-color-on-background: var(--ink); --a2ui-text-color-text: var(--ink); --a2ui-border-radius: 10px; }
+.a2ui .a2-body.locked { pointer-events: none; }   /* 흐림은 motion(인라인 opacity) */
+.a2ui .a2-icon { display: inline-block; min-width: 1.2em; font-size: 18px; line-height: 1; text-align: center; }
+.a2ui .a2-wait { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); overflow: hidden; }
+.a2ui .a2-wait .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--me); flex: none; margin-top: 8px; }
+.a2ui .a2-wait .shim { margin-top: 8px; background: linear-gradient(90deg, var(--muted) 20%, var(--ink) 50%, var(--muted) 80%); background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: a2shim 1.4s linear infinite; }
+@keyframes a2shim { from { background-position: 150% 0 } to { background-position: -50% 0 } }
+/* 카드가 바뀔 때 옛 그림·새 그림이 겹쳐 비쳤다(12-08 #478 섞기 시험 GIF) — 옛 것은 빨리 지우고 새 것은 그 뒤에 나타나게(fade-through), 크기 바뀜은 그대로 스르륵 */
+::view-transition-old(*) { animation: 90ms ease-out both vt-out; } ::view-transition-new(*) { animation: 220ms ease-out 80ms both vt-in; }
+@keyframes vt-out { to { opacity: 0; } } @keyframes vt-in { from { opacity: 0; } }
+.a2slot { color: var(--muted); font-size: 12.5px; } .a-err b { color: #d92d20; font-size: 12.5px; }
 .say .txt.act { display: inline-flex; gap: 6px; align-items: baseline; font-size: 13px; } .say .txt.act span { color: var(--muted); }
 .a-err { border: 1px dashed #d92d20; border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
 .md p.nowline { font-size: 16px; font-weight: 600; line-height: 1.45; padding: 10px 14px; border-radius: 12px; border-left: 4px solid var(--wait); background: var(--wait-soft); }
@@ -359,113 +344,151 @@ function a2uiParse(src) {
   if (!vars.root) throw new Error('root = … 가 없음');
   return { vars, data };
 }
-function a2uiRender(prog, { onEvent, img, inline, model = {} }) {
-  const watch = [], fresh = !Object.keys(model).length; let nloc = 0;   // model 은 다시 그려도 이어진다(칸에 쓴 값이 2초 새로고침에 안 날아가게)
-  const get = p => p.split('/').filter(Boolean).reduce((o, k) => o == null ? undefined : o[k], model);
-  const set = (p, v, quiet) => { const ks = p.split('/').filter(Boolean); let o = model; ks.slice(0, -1).forEach(k => { o = o[k] ??= {}; }); o[ks.at(-1)] = v; if (!quiet) watch.forEach(w => w()); };
-  if (fresh) Object.entries(prog.data).forEach(([p, v]) => set(p, v, true));
-  const deref = x => { const seen = new Set(); while (x && x.$ref) { if (seen.has(x.$ref)) throw new Error(`${x.$ref} 가 자기를 부름`); seen.add(x.$ref); if (!(x.$ref in prog.vars)) throw new Error(`없는 이름 ${x.$ref}`); x = prog.vars[x.$ref]; } return x; };
-  const props = call => { const sig = A2SIG[call.$call] || [], o = { ...call.kw }; call.args.forEach((a, n) => { if (sig[n] && a !== null) o[sig[n]] = a; }); return o; };
-  const now = x => { x = deref(x); return x && x.$path ? get(x.$path) : x; };
-  const txt = x => { const v = now(x); return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); };
-  const bind = (x, f) => { f(now(x)); if (deref(x)?.$path) watch.push(() => f(now(x))); };
-  const slot = (x, init) => { const d = deref(x); if (d && d.$path) { if (get(d.$path) === undefined) set(d.$path, init, true); return d.$path; } const q = `/_local/${nloc++}`; set(q, d ?? init, true); return q; };
-  const kids = x => { x = deref(x); return (Array.isArray(x) ? x : x == null ? [] : [x]).map(node); };
-  const flex = { start: 'flex-start', end: 'flex-end', center: 'center', spaceBetween: 'space-between', spaceAround: 'space-around', spaceEvenly: 'space-evenly', stretch: 'stretch' };
-  const ICON = { check: '✓', close: '✕', warning: '⚠', error: '⛔', info: 'ℹ', star: '★', favorite: '♥', schedule: '⏱', calendarToday: '📅', event: '📅', person: '👤',
-    home: '⌂', search: '🔍', settings: '⚙', send: '➤', arrowForward: '→', arrowBack: '←', add: '+', remove: '−', delete: '🗑', edit: '✎', flight: '✈', phone: '☎', mail: '✉', lock: '🔒', help: '?' };
-  const field = (lab, input) => h('label', { className: 'a-field' }, lab != null ? h('span', { className: 'a-lab', textContent: txt(lab) }) : null, input);
-  function act(a, btn) {
-    a = deref(a); if (!a || !a.$call) return;
-    const p = props(a);
-    if (a.$call === 'openUrl') { const u = txt(p.url); if (/^https?:\/\//.test(u)) h('a', { href: u, target: '_blank', rel: 'noopener' }).click(); return; }   // window.open 은 이 화면의 open(작업 열기)이 덮었다
-    if (a.$call !== 'Event') return;
-    const ctx = {}; Object.entries(deref(p.context) || {}).forEach(([k, v]) => { ctx[k] = now(v); });
-    onEvent({ name: txt(p.name), context: ctx, label: btn.textContent.trim().slice(0, 80), userMessage: p.userMessage == null ? '' : txt(p.userMessage) }, btn);
+// 짧은 문법 → 공식 A2UI v1.0 부품 목록(updateComponents)·자료(updateDataModel). 위치 인자는 A2SIG 순서, 칸 값이 $path 없으면 /_local/n 에 둔다
+const A2ICON = { check: '✓', close: '✕', warning: '⚠', error: '⛔', info: 'ℹ', star: '★', favorite: '♥', schedule: '⏱', calendarToday: '📅', event: '📅', person: '👤', accountCircle: '👤',
+  home: '⌂', search: '🔍', settings: '⚙', send: '➤', arrowForward: '→', arrowBack: '←', add: '+', remove: '−', delete: '🗑', edit: '✎', flight: '✈', phone: '☎', call: '☎', mail: '✉',
+  lock: '🔒', lockOpen: '🔓', help: '?', refresh: '↻', download: '⤓', upload: '⤒', share: '⤴', play: '▶', pause: '⏸', stop: '■', folder: '📁', photo: '🖼', camera: '📷',
+  notifications: '🔔', menu: '☰', moreVert: '⋮', moreHoriz: '⋯', visibility: '👁', locationOn: '📍', print: '🖨', attachFile: '📎', payment: '💳', shoppingCart: '🛒' };
+function a2uiToV1(prog, img) {
+  const out = [], seen = new Map(), labels = {}, data = Object.entries(prog.data);
+  let n = 0;
+  const deref = x => { const s = new Set(); let name = null; while (x && x.$ref) { if (s.has(x.$ref)) throw new Error(`${x.$ref} 가 자기를 부름`); s.add(x.$ref);
+    if (!(x.$ref in prog.vars)) throw new Error(`없는 이름 ${x.$ref}`); name ??= x.$ref; x = prog.vars[x.$ref]; } return [x, name]; };
+  const val = x => deref(x)[0], lit = x => { x = val(x); return x == null || typeof x === 'object' ? '' : String(x); };
+  const dyn = x => { x = val(x); return x && x.$path ? { '@path': x.$path } : x ?? undefined; };
+  const bound = (x, init) => { const d = val(x); if (d && d.$path) return { '@path': d.$path }; const p = `/_local/${n++}`; data.push([p, d ?? init]); return { '@path': p }; };
+  const props = c => { const sig = A2SIG[c.$call] || [], o = { ...c.kw }; c.args.forEach((a, k) => { if (sig[k] && a !== null) o[sig[k]] = a; }); return o; };
+  const pick = (v, ok) => ok.includes(v) ? v : undefined, J = ['start', 'center', 'end', 'spaceBetween', 'spaceAround', 'spaceEvenly', 'stretch'], AL = ['start', 'center', 'end', 'stretch'];
+  function id(x, want) {
+    const [d, name] = deref(x);
+    if (d && typeof d === 'object' && seen.has(d)) return seen.get(d);
+    const me = want || name || `k${n++}`;
+    if (d && typeof d === 'object') seen.set(d, me);
+    out.push({ id: me, ...conv(d, me), ...(d && d.kw && d.kw.weight != null ? { weight: Number(val(d.kw.weight)) } : {}) }); return me;
   }
-  function node(x) {
-    x = deref(x);
-    if (x == null) return document.createTextNode('');
-    if (typeof x !== 'object' || x.$path) { const e = h('span', { className: 'a-text' }); bind(x, v => { e.textContent = v == null ? '' : String(v); }); return e; }
-    if (!x.$call) return h('span', { className: 'a-bad', textContent: '부품이 아님: ' + JSON.stringify(x).slice(0, 60) });
+  const kids = x => { const d = val(x); return (Array.isArray(d) ? d : d == null ? [] : [d]).map(k => id(k)); };
+  function act(a) {
+    a = val(a); const p = a && a.$call ? props(a) : {};
+    if (a && a.$call === 'openUrl') return { event: { name: '_openUrl', context: { url: dyn(p.url) } } };   // 공식 openUrl 은 window.open — 이 화면은 open(작업 열기)이 덮었다
+    if (!a || a.$call !== 'Event') return { event: { name: 'press' } };
+    const ctx = {}; Object.entries(val(p.context) || {}).forEach(([k, v]) => { ctx[k] = dyn(v); });
+    return { event: { name: lit(p.name) || 'press', context: ctx, userMessage: dyn(p.userMessage) } };
+  }
+  function conv(x, me) {
+    if (x == null || typeof x !== 'object' || x.$path) return { component: 'Text', text: dyn(x) ?? '' };
+    if (!x.$call) return { component: 'Text', text: '부품이 아님: ' + JSON.stringify(x).slice(0, 60) };
     const p = props(x), t = x.$call;
     switch (t) {
-      case 'Text': { const e = h('div', { className: 'a-text a-' + (['h1', 'h2', 'h3', 'h4', 'h5', 'caption'].includes(p.variant) ? p.variant : 'body') });
-        bind(p.text, v => { e.innerHTML = inline(v == null ? '' : String(v)); }); return e; }
-      case 'Image': { const e = h('img', { className: 'a-img a-' + (p.variant || 'mediumFeature'), alt: txt(p.description), loading: 'lazy' });
-        const u = img(txt(p.url)); if (u) e.src = u; if (p.fit) e.style.objectFit = p.fit === 'scaleDown' ? 'scale-down' : p.fit; return e; }
-      case 'Icon': { const n = txt(p.name); return h('span', { className: 'a-icon', title: n, textContent: ICON[n] || '•' }); }
-      case 'Row': case 'Column': { const e = h('div', { className: 'a-' + t.toLowerCase() }, kids(p.children));
-        if (flex[p.justify]) e.style.justifyContent = flex[p.justify]; if (flex[p.align]) e.style.alignItems = flex[p.align]; return e; }
-      case 'List': { const e = h(p.listStyle === 'ordered' ? 'ol' : 'ul', { className: 'a-list' + (p.direction === 'horizontal' ? ' a-hz' : '') + (p.listStyle === 'none' || !p.listStyle ? ' a-plain' : '') },
-        kids(p.children).map(k => h('li', {}, k))); return e; }
-      case 'Card': return h('div', { className: 'a-card' }, node(p.child));
-      case 'Divider': return h('hr', { className: 'a-div' + (p.axis === 'vertical' ? ' a-v' : '') });
-      case 'Modal': return h('details', { className: 'a-modal' }, h('summary', {}, node(p.trigger)), node(p.content));
-      case 'Tabs': { const tabs = (deref(p.tabs) || []).map(deref), bar = h('div', { className: 'a-tabbar' }), panes = tabs.map(tb => h('div', { className: 'a-pane' }, node(tb.child)));
-        const show = n => { panes.forEach((x, k) => { x.hidden = k !== n; }); [...bar.children].forEach((b, k) => b.classList.toggle('on', k === n)); };
-        tabs.forEach((tb, n) => bar.append(h('button', { type: 'button', textContent: txt(tb.title), onclick: () => show(n) }))); show(0); return h('div', { className: 'a-tabs' }, bar, ...panes); }
-      case 'Button': { const b = h('button', { type: 'button', className: 'a-btn' + (p.variant === 'primary' ? ' primary' : p.variant === 'borderless' ? ' a-bl' : '') }, node(p.child));
-        b.onclick = () => act(p.action, b); return b; }
-      case 'TextField': { const q = slot(p.value, ''), long = p.variant === 'longText';
-        const e = h(long ? 'textarea' : 'input', long ? { rows: 3 } : { type: p.variant === 'number' ? 'number' : p.variant === 'obscured' ? 'password' : 'text' });
-        e.value = get(q) ?? ''; e.oninput = () => set(q, p.variant === 'number' ? Number(e.value) : e.value); return field(p.label, e); }
-      case 'CheckBox': { const q = slot(p.value, false), e = h('input', { type: 'checkbox', checked: !!get(q) }); e.onchange = () => set(q, e.checked);
-        return h('label', { className: 'a-check' }, e, h('span', { textContent: txt(p.label) })); }
-      case 'ChoicePicker': { const q = slot(p.value, []), multi = p.variant !== 'mutuallyExclusive', opts = (deref(p.options) || []).map(deref);
-        const cur = () => [].concat(get(q) ?? []), box = h('div', { className: 'a-choice' + (p.displayStyle === 'chips' ? ' a-chips' : '') });
-        const draw = () => box.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', cur().includes(b.dataset.v)));
-        opts.forEach(o => { const v = txt(o.value); box.append(h('button', { type: 'button', className: 'a-opt', textContent: txt(o.label), onclick: () => {
-          const c = cur(); set(q, multi ? (c.includes(v) ? c.filter(x => x !== v) : [...c, v]) : [v]); draw(); } }));
-          box.lastChild.dataset.v = v; });
-        draw(); return field(p.label, box); }
-      case 'Slider': { const q = slot(p.value, 0), out = h('b', {}), e = h('input', { type: 'range', min: now(p.min) ?? 0, max: now(p.max) ?? 100, value: get(q) ?? 0 });
-        const show = () => { out.textContent = String(get(q) ?? ''); }; e.oninput = () => { set(q, Number(e.value)); show(); }; show(); return field(p.label, h('span', { className: 'a-slider' }, e, out)); }
-      case 'DateTimeInput': { const q = slot(p.value, ''), d = p.enableDate !== false, tm = !!p.enableTime;
-        const e = h('input', { type: d && tm ? 'datetime-local' : tm ? 'time' : 'date', value: get(q) ?? '' }); e.oninput = () => set(q, e.value); return field(p.label, e); }
-      default: return h('span', { className: 'a-bad', textContent: `모르는 부품 ${t} — 쓸 수 있는 것: ${Object.keys(A2SIG).filter(k => k !== 'Event' && k !== 'openUrl').join(' · ')}` });
+      case 'Text': { const hd = /^h([1-5])$/.exec(p.variant || ''), tx = dyn(p.text) ?? '';   // v1 Text 엔 제목 글꼴이 없다 — 마크다운 제목으로
+        return { component: 'Text', text: hd && typeof tx === 'string' ? '#'.repeat(+hd[1]) + ' ' + tx : tx, variant: p.variant === 'caption' ? 'caption' : undefined }; }
+      case 'Image': return { component: 'Image', url: img(lit(p.url)), description: dyn(p.description), fit: pick(p.fit, ['contain', 'cover', 'fill', 'none', 'scaleDown']),
+        variant: pick(p.variant, ['icon', 'avatar', 'smallFeature', 'mediumFeature', 'largeFeature', 'header']) };
+      case 'Icon': return { component: 'Icon', name: lit(p.name) };
+      case 'Row': case 'Column': { const ks = kids(p.children);   // 줄 안의 칸·묶음은 같은 몫으로 나눠 늘린다(공식 Row 는 weight 없으면 글 길이만큼 — 옛 화면은 칸마다 1:1 이었다)
+        if (t === 'Row') out.forEach(o => { if (ks.includes(o.id) && o.weight == null && ['TextField', 'Slider', 'ChoicePicker', 'DateTimeInput', 'Column', 'List'].includes(o.component)) o.weight = 1; });
+        return { component: t, children: ks, justify: pick(p.justify, J), align: pick(p.align, AL) }; }
+      case 'List': return { component: 'List', children: kids(p.children), direction: pick(p.direction, ['vertical', 'horizontal']), align: pick(p.align, AL) };
+      case 'Card': return { component: 'Card', child: id(p.child ?? '') };
+      case 'Divider': return { component: 'Divider', axis: pick(p.axis, ['horizontal', 'vertical']) };
+      case 'Modal': return { component: 'Modal', trigger: id(p.trigger ?? ''), content: id(p.content ?? '') };
+      case 'Tabs': return { component: 'Tabs', tabs: (val(p.tabs) || []).map(val).map(tb => ({ title: dyn(tb.title) ?? '', child: id(tb.child ?? '') })) };
+      case 'Button': { const c = id(p.child ?? ''), ch = out.find(o => o.id === c);
+        labels[me] = typeof ch?.text === 'string' ? ch.text.replace(/^#+\s*/, '') : '';
+        return { component: 'Button', child: c, variant: pick(p.variant, ['default', 'primary', 'borderless']), action: act(p.action) }; }
+      case 'TextField': return { component: 'TextField', label: dyn(p.label) ?? '', value: bound(p.value, ''), variant: pick(p.variant, ['longText', 'number', 'shortText', 'obscured']) };
+      case 'CheckBox': return { component: 'CheckBox', label: dyn(p.label) ?? '', value: bound(p.value, false) };
+      case 'ChoicePicker': return { component: 'ChoicePicker', label: dyn(p.label), variant: p.variant === 'mutuallyExclusive' ? 'mutuallyExclusive' : 'multipleSelection',
+        options: (val(p.options) || []).map(val).map(o => ({ label: dyn(o.label) ?? '', value: lit(o.value) })), value: bound(p.value, []),
+        displayStyle: pick(p.displayStyle, ['checkbox', 'chips']), filterable: p.filterable === true || undefined };
+      case 'Slider': { const lo = Number(val(p.min) ?? 0); return { component: 'Slider', label: dyn(p.label), min: lo, max: Number(val(p.max) ?? 100), value: bound(p.value, lo), steps: p.steps }; }
+      case 'DateTimeInput': return { component: 'DateTimeInput', label: dyn(p.label), value: bound(p.value, ''), enableDate: p.enableDate !== false, enableTime: !!p.enableTime, min: dyn(p.min), max: dyn(p.max) };
+      default: return { component: 'Text', text: `모르는 부품 ${t} — 쓸 수 있는 것: ${Object.keys(A2SIG).filter(k => k !== 'Event' && k !== 'openUrl').join(' · ')}` };
     }
   }
-  return h('div', { className: 'a2ui' }, node({ $ref: 'root' }));
+  id({ $ref: 'root' }, 'root');
+  const clean = o => Array.isArray(o) ? o.map(clean) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, clean(v)])) : o;
+  return { components: clean(out), data, labels };
+}
+// 부품 묶음(React·Motion·공식 A2UI) — tools/vendor.sh 가 만든 /vendor/ui.js. 화면 하나 = React 뿌리 하나를 2초 새로 그림에도 다시 써서 칸에 쓴 값·움직임이 이어진다
+let UI = null, A2Surf = null, a2Cat = null;
+const a2Hosts = new Map();
+import('/vendor/ui.js').then(m => { UI = m; a2Boot(); if (view === 'task' && cur) paint(); })
+  .catch(e => document.querySelectorAll('.a2slot').forEach(s => { s.textContent = '화면 부품을 못 불러옴 — ' + e.message; }));
+function a2Boot() {
+  const { React, motion, AnimatePresence, A2uiSurface } = UI, html = UI.htm.bind(React.createElement), { useState, useRef, useLayoutEffect } = React;
+  const SPRING = { type: 'spring', stiffness: 480, damping: 38, mass: 0.9 };
+  UI.setMarkdownRenderer(async t => DOMPurify.sanitize(/^#{1,6}\s|\n/.test(t) ? marked.parse(t) : marked.parseInline(t)));
+  // 아이콘은 글자로 — 공식 Icon 은 구글 글꼴(Material Symbols)을 인터넷에서 받아야 하고, 목록 밖 이름은 검사에서 떨어진다
+  const Icon = UI.createComponentImplementation({ name: 'Icon', schema: UI.z.object({ name: UI.z.any() }) },
+    ({ props }) => html`<span className="a2-icon" title=${String(props.name || '')}>${A2ICON[props.name] || '•'}</span>`);
+  a2Cat = new UI.Catalog(UI.basicCatalog.id, '1.0', [...[...UI.basicCatalog.components.values()].filter(c => c.name !== 'Icon'), Icon], [...UI.basicCatalog.functions.values()]);
+  function AutoHeight({ children }) {   // 높이가 바뀌면 스르륵 — 누름 잠금 줄이 생기거나 화면이 바뀔 때
+    const ref = useRef(null), [ht, setH] = useState('auto');
+    useLayoutEffect(() => { const ro = new ResizeObserver(([e]) => setH(e.contentRect.height)); ro.observe(ref.current); return () => ro.disconnect(); }, []);
+    return html`<${motion.div} initial=${false} animate=${{ height: ht }} transition=${SPRING} style=${{ overflow: 'hidden' }}><div ref=${ref}>${children}</div><//>`;
+  }
+  A2Surf = ({ x }) => html`<${AutoHeight}>
+    <${motion.div} key=${x.ver} initial=${x.ver ? { opacity: 0, y: 8 } : false} animate=${{ opacity: x.wait ? 0.55 : 1, y: 0 }} transition=${SPRING} className=${'a2-body' + (x.wait ? ' locked' : '')} aria-busy=${!!x.wait}>
+      <${A2uiSurface} surface=${x.proc.model.surfacesMap.get('s')} /><//>
+    ${x.err ? html`<div className="a-err"><b>화면을 못 그림 — ${x.err}</b><pre>${x.src}</pre></div>` : null}
+    <${AnimatePresence} initial=${false}>${x.wait ? html`<${motion.div} key="w" className="a2-wait" initial=${{ opacity: 0, height: 0 }} animate=${{ opacity: 1, height: 'auto' }}
+      exit=${{ opacity: 0, height: 0 }} transition=${SPRING}><span className="dot" /><span className="shim">${x.status || `'${x.wait}' 보내는 중…`}</span><//>` : null}<//>
+  <//>`;
+}
+function a2Draw(x) { x.el.classList.toggle('wait', !!x.wait); x.root.render(UI.React.createElement(A2Surf, { x: { ...x } })); }
+function a2Mount(slot, key, tid) {
+  if (!UI) return;
+  let x = a2Hosts.get(key);
+  if (!x) {
+    x = { el: h('div', { className: 'a2ui' }), src: null, ver: 0, labels: {} };
+    x.proc = new UI.MessageProcessor([a2Cat], a => a2Press(x, a));
+    x.proc.processMessages([{ version: '1.0', createSurface: { surfaceId: 's', catalogId: UI.basicCatalog.id } }]);
+    x.root = UI.createRoot(x.el); a2Hosts.set(key, x);
+  }
+  const src = slot.dataset.src;
+  if (x.src !== src) {   // 처음이거나 세션이 --ui 로 화면을 바꿈 — 같은 자리에서 새 부품으로(잠금 풀림)
+    let errs;
+    try {
+      const v = a2uiToV1(a2uiParse(src), u => /^https?:\/\//.test(u) ? u : /^[\w.\/-]+$/.test(u) && !u.startsWith('/') ? `/files/${encodeURIComponent(tid)}/${u}` : '');
+      errs = x.proc.processMessagesWithErrors([{ version: '1.0', updateComponents: { surfaceId: 's', components: v.components } },
+        ...v.data.map(([path, value]) => ({ version: '1.0', updateDataModel: { surfaceId: 's', path, value } }))]);
+      x.labels = v.labels;
+    } catch (e) { errs = [e]; }
+    x.err = errs.map(e => e.message || e.error?.message || JSON.stringify(e).slice(0, 200)).join(' · ');
+    x.ver += x.src !== null; x.src = src; x.wait = null;
+  }
+  x.tid = tid; slot.replaceWith(x.el); a2Draw(x);
+}
+function a2Sweep(tid) {   // 아직 안 채운 자리 채우기, 화면에서 빠진 뿌리 거두기
+  document.querySelectorAll('#page .a2slot').forEach((s, n) => a2Mount(s, `${tid}|${s.closest('[id]')?.id || 'page'}|x${n}`, tid));
+  a2Hosts.forEach((x, k) => { if (!x.el.isConnected) { x.root.unmount(); a2Hosts.delete(k); } });
+}
+async function a2Press(x, a) {   // 단추 → 그 질문(밖이면 메모)의 답으로 보낸다. 배달 글에 '(누름: 이름 {맥락})' 이 실려 세션이 무엇을 눌렀는지 안다
+  if (a.name === '_openUrl') { const u = String(a.context?.url || ''); if (/^https?:\/\//.test(u)) h('a', { href: u, target: '_blank', rel: 'noopener' }).click(); return; }
+  if (x.wait) return;
+  const lab = String(a.userMessage || x.labels[a.sourceComponentId] || a.name).slice(0, 80);
+  const item = (x.el.closest('.item')?.id || '').replace(/^q-/, '') || '메모';
+  const ctx = a.context && Object.keys(a.context).length ? ' ' + JSON.stringify(a.context) : '';
+  x.wait = lab; x.status = `'${lab}' 보내는 중…`; x.err = ''; a2Draw(x);   // 누른 그 순간 — 서버를 기다리지 않는다
+  try { cur = await api('/api/answer', { id: cur.id, item, text: `${lab}\n(누름: ${a.name}${ctx})`, send: true }); await refreshList(true); paint(); }
+  catch (e) { x.wait = null; x.err = '못 보냄 — ' + e.message; a2Draw(x); }
 }
 // ==/a2ui==
-const a2Models = new Map(), a2Last = new Map();
 const A2PRESS = /^([\s\S]*?)\n?\(누름: ([^\s)]+)[^\n]*\)\s*$/;
-// A2UI 고리 — 누른 뒤 세션이 아직 안 받았으면 그 화면에 '보냄'(단추 잠금), 세션이 --ui 로 화면을 바꾸면 그 자리가 반짝인다
+// 카드의 자리를 채우고, 마지막 말이 내 누름이면 그 단추가 있는 화면을 잠근 채 둔다(세션이 --ui 로 바꾸면 풀린다)
 function a2Live(card, entries, tid) {
-  const surfs = [...card.querySelectorAll('.a2ui')];
-  if (!surfs.length) return;
-  const last = entries.at(-1), m = last && last.who === 'me' ? A2PRESS.exec(last.text) : null;
-  if (m) {
-    const lab = m[1].trim(), s = surfs.reverse().find(x => [...x.querySelectorAll('.a-btn')].some(b => b.textContent.trim() === lab)) || surfs[0];
-    s.classList.add('wait');
-    s.querySelectorAll('.a-btn').forEach(b => { b.disabled = true; if (b.textContent.trim() === lab) b.classList.add('on'); });
-    const n = s.appendChild(h('div', { className: 'a-wait' })); n.dataset.lab = lab || m[2];   // h() 는 Object.assign — dataset 은 통째로 못 넣는다
-  }
-  const key = tid + '|' + card.id, src = surfs.map(x => x.dataset.src).join('\u0000');
-  if (a2Last.has(key) && a2Last.get(key) !== src) card.querySelectorAll('.a2ui').forEach(x => x.classList.add('fresh'));
-  a2Last.set(key, src);
+  const last = entries.at(-1), m = last && last.who === 'me' ? A2PRESS.exec(last.text) : null, lab = m && (m[1].trim() || m[2]);
+  const xs = [...card.querySelectorAll('.a2slot')].map((s, n) => (a2Mount(s, `${tid}|${card.id}|${n}`, tid), a2Hosts.get(`${tid}|${card.id}|${n}`))).filter(Boolean);
+  const hit = m && (xs.slice().reverse().find(x => Object.values(x.labels).includes(lab)) || xs.at(-1));
+  xs.forEach(x => { const w = x === hit ? lab : null; if (x.wait !== w) { x.wait = w; a2Draw(x); } });
 }
 function a2Status() {
   const t = cur && tasks.find(x => x.id === cur.id);
-  document.querySelectorAll('#page .a2ui.wait .a-wait').forEach(n => {
-    if (!n.dataset.lab) return;
-    n.textContent = !t || t.unread ? `'${n.dataset.lab}' 보냄 — ` + (t && t.held ? '세션이 하던 일을 끝내면 받습니다' : '세션에 넣는 중')
-      : '세션이 받아 처리 중 — 끝나면 이 화면이 바뀝니다';
+  a2Hosts.forEach(x => {
+    if (!x.wait || !x.el.isConnected) return;
+    const st = !t || t.unread ? `'${x.wait}' 보냄 — ` + (t && t.held ? '세션이 하던 일을 끝내면 받습니다' : '세션에 넣는 중') : '세션이 받아 처리 중 — 끝나면 이 화면이 바뀝니다';
+    if (st !== x.status) { x.status = st; a2Draw(x); }
   });
-}
-// a2ui 단추 → 그 질문(밖이면 메모)의 답으로 보낸다. 배달 글에 '(누름: 이름 {맥락})' 이 실려 세션이 무엇을 눌렀는지 안다
-async function a2Send(ev, btn) {
-  const item = (btn.closest('.item')?.id || '').replace(/^q-/, '') || '메모';
-  const ctx = Object.keys(ev.context).length ? ' ' + JSON.stringify(ev.context) : '';
-  const surf = btn.closest('.a2ui'), btns = [...surf.querySelectorAll('.a-btn')], lab = ev.userMessage || ev.label || ev.name;
-  surf.classList.add('wait'); btns.forEach(b => { b.disabled = true; }); btn.classList.add('on');   // 누른 그 순간 — 서버를 기다리지 않는다
-  const note = surf.querySelector('.a-wait') || surf.appendChild(h('div', { className: 'a-wait' }));
-  note.dataset.lab = lab; note.textContent = `'${lab}' 보내는 중…`;
-  try {
-    cur = await api('/api/answer', { id: cur.id, item, text: `${lab}\n(누름: ${ev.name}${ctx})`, send: true });
-    await refreshList(true); paint();
-  } catch (e) { surf.classList.remove('wait'); btns.forEach(b => { b.disabled = false; }); btn.classList.remove('on'); note.textContent = '못 보냄 — ' + e.message; }
 }
 function md(text, tid, fold) {
   const box = h('div', { className: 'md' });
@@ -509,16 +532,9 @@ function md(text, tid, fold) {
     const sub = [...li.children].filter(x => x.tagName === 'UL' || x.tagName === 'OL');
     if (sub.length) li.append(h('details', { className: 'more' }, h('summary', { textContent: '자세히' }), ...sub));
   });
-  tpl.content.querySelectorAll('pre > code.language-a2ui').forEach(code => {   // 세션이 짠 화면
-    let ui;
-    try {
-      const key = tid + '|' + code.textContent, model = a2Models.get(key) || {};
-      a2Models.set(key, model);
-      ui = a2uiRender(a2uiParse(code.textContent), { onEvent: a2Send, model, inline: v => DOMPurify.sanitize(marked.parseInline(v)),
-        img: u => /^https?:\/\//.test(u) ? u : /^[\w.\/-]+$/.test(u) && !u.startsWith('/') ? `/files/${encodeURIComponent(tid)}/${u}` : '' });
-    } catch (e) { ui = h('div', { className: 'a-err' }, h('b', { textContent: '화면을 못 그림 — ' + e.message }), h('pre', { textContent: code.textContent })); }
-    ui.dataset.src = code.textContent;
-    code.parentElement.replaceWith(ui);
+  tpl.content.querySelectorAll('pre > code.language-a2ui').forEach(code => {   // 세션이 짠 화면 — 자리만 두고 a2Live·a2Sweep 이 공식 부품으로 채운다
+    const s = h('div', { className: 'a2slot', textContent: '화면 그리는 중…' }); s.dataset.src = code.textContent;
+    code.parentElement.replaceWith(s);
   });
   box.append(tpl.content);
   box.querySelectorAll('pre > code.language-mermaid').forEach(code => {
@@ -676,7 +692,7 @@ async function refreshList(force) {
   if (t && (t.mtime !== cur.mtime || t.listening !== cur.listening || t.unread !== cur.unread)) {
     // 쓰는 중인 칸을 갈아엎지 않는다 — 칸을 벗어날 때 다시 그린다. 안 보낸 글은 drafts 로 살아남는다
     const ae = document.activeElement;   // a2ui 칸(input)도 — 쓰는 중에 갈아엎지 않는다
-    if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' && ae.closest('.a2ui'))) stale = true;
+    if (ae && (ae.tagName === 'TEXTAREA' || ae.closest?.('.a2ui'))) stale = true;
     else await open(cur.id, true);
   }
 }
@@ -885,6 +901,7 @@ function renderTask() {
     }
   }
   main.replaceChildren(...out);
+  a2Sweep(t.id);
   drawMermaid();
 }
 

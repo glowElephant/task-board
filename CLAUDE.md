@@ -35,6 +35,8 @@ install.sh             플러그인 없이 직접 쓰는 PC 용(스킬 링크 ·
 bin/claude             대화형 claude 에만 채널 옵션을 붙이는 래퍼(PATH 에서 ~/.local/bin 보다 앞)
 board_remote.py        다른 PC 용 board 명령(new·pull·put·done·list·channel-headers) — 다른 PC 문으로 HTTP, 사본은 그 PC ~/board/<작업>/
 test_board.py          해석·고쳐 넣기 자가 점검
+tools/a2check.py       a2ui 전수 검사 — a2ui 든 작업을 헤드리스로 열어 못 그린 것·빈 화면·예외. 화면 그리기·묶음을 바꾼 뒤
+tools/vendor.sh        web/vendor/ui.js(화면 부품 묶음) 다시 묶기 — 판 번호는 이 파일에
 tools/feel.py          움직임 시험 — 사람처럼 눌러 바뀌는 순간을 0.1초 간격으로 찍고 프레임마다 화면 상자 위치를 적는다
 ```
 데이터: `$BOARD_DIR/<작업>/task.md`(+`img/`, `.sent`=보낸 신호, `.seen`=세션이 읽은 표시, `.bell`=🔔 켬(끝 알림을 보내면 지움), `.times`=말마다 받은 시각, `.read`=사용자가 마지막으로 본 문서의 찍음 — 읽음 표시, `$BOARD_DIR/.readbase`=읽음 표시 첫 시작 표시). 설정 `~/.config/board/env`.
@@ -130,13 +132,16 @@ board list; board url <작업>
   `지금:` = 요약 머리 카드(머리글 밑 지금 한 줄은 겹쳐 뺌), `- 이름: 값`(이름 15자 안)만 있는 목록 = `.kv` 두 칸, 목록에 붙여 쓰거나 구분줄 없는 표도 표로(`md()` 앞처리).
   ' · ' 는 괄호 밖에서만 나눈다(`split_dot`, #477 선택지 설명이 잘렸다).
   세션이 짜는 화면(사용자 "굉장히 플렉서블해 딱딱하지않고" — 정해진 틀만으론 A2UI 가 아니다): 문서의 ```` ```a2ui ```` 블록 = A2UI Express 부분집합. `index.html` 의 `// ==a2ui==` 묶음
-  (`a2uiParse` 순수 해석 · `a2uiRender` 기본 부품 17개·자료 묶기 `$/경로`)을 `md()` 가 부른다. 단추 `Event` → `a2Send` 가 가장 가까운 질문(없으면 메모) 답으로 보냄.
+  `a2uiParse`(순수 해석) → `a2uiToV1`(공식 v1.0 부품 목록·자료) → 구글 공식 부품(`@a2ui/react` 0.17, 그림자 DOM)이 그린다 — 12-08 #478 Q6 '섞기'(A/B: 공식은 쓰기 2배 길고 잠금·움직임 없음 →
+  쓰기는 짧은 문법, 그리기는 공식, 잠금·움직임은 우리가). 묶음 `web/vendor/ui.js`(React·framer-motion·htm·@a2ui·zod, `tools/vendor.sh`) — CDN 안 기댐. `md()` 는 자리(`.a2slot`)만,
+  `a2Live`(카드)·`a2Sweep`(나머지)이 채운다. 화면 하나 = React 뿌리 하나(`a2Hosts`, 키 작업|카드id|n)를 다시 그림에도 옮겨 써 칸 값·움직임이 이어진다. 단추 → `a2Press` 가 가장 가까운 질문(없으면 메모) 답으로.
   A2UI 고리(12-08 사용자 "인터랙션한듯한 ui … 지금은 전혀 안느껴지긴해"): `say --ui Q` = `ui_replace`(그 칸 마지막 a2ui 블록 교체) + `⇒ (화면 바꿈)` 한 줄(차례를 사용자에게, 연달아면 한 줄).
-  화면 `a2Live` — 마지막 말이 `(누름: …)` 면 보냄 표시·단추 잠금, 원문이 바뀌면 `.fresh` 반짝. `a2Models`(작업+원문 키)로 2초 새로고침에도 칸 값 유지.
+  `a2Live` — 마지막 말이 `(누름: …)` 면 그 단추 있는 화면을 잠금(흐림·누름 막음)+보냄 줄, 원문이 바뀌면 새 부품이 스르륵(key=ver), 높이는 스프링(AutoHeight).
+  공식과 다른 곳: v1 Text 엔 h1~h5 없음 → 마크다운 제목. Icon 은 글자로 바꿔 끼움(공식은 Material Symbols 글꼴을 인터넷에서 받고 목록 밖 이름은 검사 탈락). 줄(Row) 안 칸·Column 은 weight 1(옛 1:1).
   움직임(12-08 "딱딱하게 움직이는데" — 0.1초 캡처: 누른 뒤 0.5초 무반응, 통째 다시 그려 31px 툭 밀림, 높이 한 번에): `paint()` 가 보던 카드 자리를 지키고(id 기준 스크롤 보정)
   View Transitions 로 카드마다(`view-transition-name: vt-<id>`) 크기·자리를 0.3초에 옮긴다. 단추는 누른 순간 '보내는 중…'(서버 안 기다림) → `a2Status` 가 목록의 unread·held 로
   '보냄/하던 일 끝내면 받음/받아 처리 중' 으로 갈아 끼움(기다리는 동안 0.7초 새로고침). 누름·화면 바꿈 말은 대화에 안 쌓는다(`isAct` — 화면이 곧 상태, 문서엔 남음).
-  ⚠ `window.open` 은 이 화면의 `open()`(작업 열기)이 덮었다(classic script) — 링크는 `a` 클릭. 카드 안에 카드 금지(12-08 사용자) — `.item` 안 맨 위 Card 는 테두리 없이, 안쪽 Card 는 옅은 바탕. 서버 `a2ui_check()` 는 가벼운 검사(모르는 부품·root·괄호)만 — 자세한 문법 오류는 화면이 줄 번호로. 공식 렌더러(@a2ui/lit)는 안 씀: 이 화면은 파일 하나·CDN 셋뿐이고 문서 안 블록 단위로 그려야 해서.
+  ⚠ `window.open` 은 이 화면의 `open()`(작업 열기)이 덮었다(classic script) — 링크는 `a` 클릭. 카드 안에 카드 금지(12-08 사용자) — `.item` 안 맨 위 Card 는 테두리 없이, 안쪽 Card 는 옅은 바탕. 서버 `a2ui_check()` 는 가벼운 검사(모르는 부품·root·괄호)만 — 자세한 문법 오류는 화면이 줄 번호로. openUrl 도 그래서 `_openUrl` 이벤트로 받아 `a` 클릭.
   A2UI 의 나머지는 이미 있다: 부분 고치기(updateDataModel) = `board say`, 짧은 생성 형식(Express) = 마크다운 질문 모양. 날짜 고르개·못 고르는 선택지 표시는 쓸 곳이 없어 안 넣었다.
 - 사용량 줄은 **최근 10분 안에 쓴 세션 파일만** 본다(`usage()`). 11-17 같은 7일 창(같은 resets_at)인데 86%→22% 로 줄어(한도 초기화) '같은 창에선 안 준다'는 가정이 깨졌고, 11-16 쉬던 세션의 86% 가 최댓값으로 계속 이겼다.
 - **밖(폰)에서 보기 = 자기 도메인 → Cloudflare 터널 → 밖의 문**(2026-11-12 board-domain, 사용자 "도메인에 띄워서 외부에서도"·"아티팩트연동은빼고… 너무 복잡"·
@@ -227,6 +232,9 @@ board list; board url <작업>
 | 답에 넣은 GIF·표가 '자세히' 안에 숨거나, 표 밑 글·다음 답이 표 칸으로 빨려 들어감(12-08 #478 A/B) | 세션 답은 첫 줄만 보이고 나머지를 접었고, 보드 답은 빈 줄을 못 넣어 marked 가 표를 안 끝냄 | `VIS`(a2ui·mermaid·이미지·표) 든 답은 안 접음, `md()` 가 표 줄 다음 글줄 앞에 빈 줄을 넣음. 화면 고친 뒤 `tools/feel.py` 로 찍어 확인(그림자 DOM 단추도 찾음) |
 | 이상한 상황을 사용자가 캡처로 알려 줘야 함(12-08 #483 "매번 내가 이렇게 알려주는게 아니고") | 보드가 안 잡았다 | `issue()`·`issue_poll`: 받는 곳 = 머리 `issues: yes` 작업(#483). say 글의 'ㄱ' 요구·정정·⛔, 사용자 글의 불만(`ISSUE_USER`), 배달 뒤 10분 무응답(진행 중·2시간 안), '지금' 줄 안 고치고 닫음(`close_now` 가 '끝'으로 바꿈, #484)을 `.issues.jsonl` 에 쌓아 그 세션에 '(보드 자동 리포트)'. 'ㄱ' 요구는 글에서 '아무 말이나'로 바꿔 씀 |
 | 작업 머리에 '예약 12-09 09:35'·'채널 없이 떠 있어' 경고가 잘못 뜸(12-08 #483) | ①`until` 이 지금 줄의 조금 전 시각('켜짐(09:35)')을 내일 예약으로 읽음 ②작업 화면은 문서 mtime 이 바뀔 때만 다시 그려, 서버 재시작 몇 초 사이에 연 화면의 경고가 남음 | ①3시간 안 지난 시각은 한 일로 보고 건너뜀 ②`refreshList` 가 listening·unread 가 바뀌어도 다시 그림 |
+| a2ui 단추 누른 뒤 잠금 흐림이 안 먹음(12-08) | framer-motion 의 animate opacity 가 인라인 style 로 CSS 를 덮음 | 흐림도 motion `animate` 로 |
+| 카드가 바뀔 때 옛 그림·새 그림이 겹쳐 비침(12-08 섞기 시험 GIF) | View Transitions 기본 교차 흐림 | `::view-transition-old` 는 90ms 에 지우고 new 는 80ms 뒤 나타남(fade-through) |
+| 공식 칸에 쓰는 중 새로고침이 포커스를 날릴 수 있음 | 그림자 DOM 이라 `activeElement` 가 INPUT 이 아니라 부품 껍데기 | `refreshList` 는 `ae.closest('.a2ui')` 로 쓰는 중 판정 |
 | 서버 재시작 뒤 채널 세션 전부 끊김(`/api/channels` 가 `[]`) | 세션이 옛 MCP 세션 id 로 스트림(GET)만 다시 여는데 서버가 404 → Claude Code 는 두 번 해 보고 포기("SSE GET-stream reconnection exhausted", 11-09 install.sh 재시작) | 모르는 id 라도 머리글 `X-Board-Pid` 가 산 프로세스면 받아 준다(고침). 이미 끊긴 세션은 그 세션에 `/mcp reconnect board` |
 | 바깥 주소만 느림(요청 하나 0.4~3.9초, 보드 서버는 1ms) | 이 PC 망 → Cloudflare 가 미국 시애틀·포틀랜드 엣지로 감(`/cdn-cgi/trace` 의 `colo=SEA`, 11-13). 터널 자체는 서울 엣지·RTT 5~9ms | 코드로 못 고친다 — 요청 수·크기를 줄이는 쪽(위 캐싱). PC 에선 `localhost:8770` |
 | `/api/answer` 가 400 `요청 오류: `(빈 메시지) | 질문 머리에 `[ ]` 가 없어 질문을 못 찾음(StopIteration) | `### [ ] Q1. …` |

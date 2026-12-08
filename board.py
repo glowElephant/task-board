@@ -1904,6 +1904,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.reply([[m, c["pid"], _peer(c)] for m, c in _chans.items() if c["q"] is not None])
             if u.path in ("/", "/index.html"):
                 return self.reply((WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/vendor/ui.js":   # 화면 부품 묶음(React·Motion·구글 공식 A2UI) — tools/vendor.sh 가 만든다, 인터넷 CDN 에 안 기댄다(12-08 #478 Q6)
+                return self.reply((WEB / "vendor" / "ui.js").read_bytes(), "text/javascript; charset=utf-8")
             if u.path == "/api/sessions":   # [＋ 새 작업] 에서 고를 세션 — 채널로 지금 깨울 수 있는 것만
                 lv, out = live(), {}
                 for _, _, ss in chan_info()[0]:
