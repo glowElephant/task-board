@@ -48,6 +48,10 @@ assert [*it] == ["Q1", "Q2", "Q3"], it.keys()
 assert it["Q1"]["turn"] == "me" and it["Q2"]["turn"] == "me" and it["Q3"]["turn"] == "done"
 assert it["Q2"]["entries"] == [{"who": "me", "text": "첫 답"}, {"who": "claude", "text": "반영함\n이어지는 줄"}]
 assert "# 코드 안 주석" in it["Q3"]["desc"] and len(it["Q3"]["entries"]) == 1   # 펜스 안은 그대로
+_ack = "---\ntitle: t\n---\n## 정할 것\n### [ ] Q1. 올릴까?\nA 올림 · B 보류\n\n-> A\n\n⇒ 받음 — 정식 배달 받는 대로 올림\n\n### [ ] Q2. 할까?\n⇒ 받음 — 먼저 물음\n"
+_ai = items(_ack)   # 12-09 #519: 단추로 고른 뒤 세션 '받음' 중간 답 — 차례는 세션 그대로, 배달 글엔 고른 'A'
+assert _ai["Q1"]["turn"] == "claude" and board.tail_me(_ai["Q1"]) == "A" and _ai["Q2"]["turn"] == "me", _ai
+assert items(_ack.replace("올림\n\n###", "올림\n\n⇒ 올렸습니다 — PR #1\n\n###"))["Q1"]["turn"] == "me"
 
 # 덧붙이기: 질문 끝·메모 끝에 쌓이고, 세션 말 뒤면 새 말이 된다
 d = board.add_answer(DOC, "Q2", "또 하나")

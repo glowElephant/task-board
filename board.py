@@ -221,10 +221,20 @@ def live():
     return _live["v"]
 
 
+def unacked(es):
+    """끝에 붙은 세션 '받음 — …'(중간 답)을 뗀 말들 — 그 앞 사용자 말(고른 단추)은 아직 반영 전이다.
+    12-09 #519: Q25 에 A 를 누르자 세션이 미리 알림에 '받음 — 정식 배달 받는 대로 올림' 을 달았고, 마지막 말이 세션이라 다시 '내 차례'·단추가 떴다."""
+    i = len(es)
+    while i and es[i - 1]["who"] == "claude" and es[i - 1]["text"].lstrip().startswith("받음"):
+        i -= 1
+    return es[:i]
+
+
 def turn(status, ents):
     if status == "v":
         return "done"
-    return "claude" if ents and ents[-1]["who"] == "me" else "me"
+    es = unacked(ents)
+    return "claude" if es and es[-1]["who"] == "me" else "me"
 
 
 # 글자 뒤 모양: `A 이름` · `A: 이름` · `A) 이름` · `A. 이름` · `A(추천): 이름` — 세션마다 쓰는 모양이 달라 모양을 맞추라는 지시로는 안 지켜졌다
@@ -437,7 +447,7 @@ def add_answer(text, item_id, answer):
 
 def tail_me(b):
     """끝에 이어진 사용자 말 전부(한 줄씩 나뉘어 있어도) — 세션이 아직 답하지 않은 말."""
-    es = b.get("entries") or []
+    es = unacked(b.get("entries") or [])
     i = len(es)
     while i and es[i - 1]["who"] == "me":
         i -= 1
@@ -561,6 +571,7 @@ def summary(tid):
             # 12-07 #476 Q2=B: 사흘 넘게 아무도 손 안 댄 열린 작업은 화면에 '멈춤'만(세션에 묻지는 않는다)
             "idle": int((time.time() - f.stat().st_mtime) // 86400) if status == "진행 중" and not sched and time.time() - f.stat().st_mtime > 3 * 86400 else 0,
             "mine": mine or int(stuck), "waiting": waiting,
+            "late": sum(bool(i["entries"]) and i["entries"][-1]["who"] == "me" for i in items),   # 세션이 '받음' 도 안 단 사용자 말 — 무응답 리포트용
             "asks": [f"{i['id']}. {i['title']}" for i in items if i["turn"] == "me"],
             "listening": tid in listeners() or bool(hits), "unread": new, "held": held, "mtime": f.stat().st_mtime,
             "now": now, "brief": brief(body)[:600], "live": live().get(meta.get("sid", "")),
@@ -1321,7 +1332,7 @@ def issue_poll():
         except (KeyError, OSError, ValueError, TypeError):
             continue
         key = (tid, seen)
-        if (s.get("waiting") and not s.get("unread") and s.get("status") not in DONE and ISSUE_LATE < time.time() - seen < 7200   # 옛 작업은 안 봄
+        if (s.get("late") and not s.get("unread") and s.get("status") not in DONE and ISSUE_LATE < time.time() - seen < 7200   # 옛 작업은 안 봄
                 and key not in _issue_late):
             _issue_late.add(key)
             issue(tid, f"사용자 말에 {ISSUE_LATE // 60}분 넘게 세션 답 없음", "; ".join(s.get("asks", [])) or "(질문·메모 — 문서 확인)")
@@ -2265,7 +2276,7 @@ def report_text(tid, d, channel=False):
         last_me = bool(b.get("entries")) and b["entries"][-1]["who"] == "me"
         # 결정([v])된 질문에 사용자가 덧붙여 보낸 말도 싣는다 — 12-07 #478 Q1 [v] 뒤 '영상분석은했어?' 가 빈 배달로 갔다
         if b["type"] == "item" and (b["turn"] == "claude" or b["id"] in info.get("items", []) and last_me or b["id"] in said):
-            ans = tail_me(b) if last_me else "\n".join(said[b["id"]])   # 문서 끝이 세션 ⇒ 면 보낸 글 그대로
+            ans = tail_me(b) if last_me or b["turn"] == "claude" else "\n".join(said[b["id"]])   # 문서 끝이 세션 ⇒ 면 보낸 글 그대로('받음' 중간 답이면 그 앞 사용자 말)
             out.append(f"  {b['id']}. {b['title']}\n    -> " + ans.replace("\n", "\n    -> ") + picked(b, ans))
         if b["type"] == "memo" and (last_me or MEMO in said):
             head = "메모:" if MEMO in info.get("items", []) else "메모(전에 보낸 것 — 아직 ⇒ 답 없음):"
